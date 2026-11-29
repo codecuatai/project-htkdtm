@@ -15,4 +15,4 @@ psql -X -v ON_ERROR_STOP=1 \
     -v "analytics_ro_password=$ANALYTICS_RO_PASSWORD" \
     -v "database_name=$POSTGRES_DB" \
     -v "db_owner=$POSTGRES_USER" \
-    -f /scripts/analytics_readonly.sql
+    -f "${ANALYTICS_READONLY_SQL:-/scripts/analytics_readonly.sql}"
