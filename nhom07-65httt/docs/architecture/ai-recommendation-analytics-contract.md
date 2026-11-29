@@ -3,9 +3,10 @@
 > Phạm vi: đặc tả đầu vào dùng chung cho `M0/M1/M2`, luồng OLTP/Crawl tới AI và
 > Data Warehouse (DW), cùng grain và cấu trúc Star Schema đề xuất.
 >
-> Trạng thái: **Bản đề xuất để Tài, Huy và nhóm xác nhận**. Tài liệu này chưa
-> chứng minh các thành viên đã thống nhất. Các bảng SmartEdu mới được ghi rõ là
-> thiết kế mục tiêu; không giả định chúng đã tồn tại trong database hiện tại.
+> Trạng thái: **Hợp đồng thiết kế để Tài, Huy và nhóm xác nhận**. Tài liệu này
+> chưa chứng minh các thành viên đã thống nhất. Phân biệt bảng đã có model/DDL/
+> migration trong repo với registry nghiệp vụ hoặc hạ tầng đã triển khai trên
+> database đích; các bảng chưa có trong backend được ghi rõ là mục tiêu.
 
 ## 1. Cơ sở và phạm vi triển khai
 
@@ -85,12 +86,18 @@ lọt qua mặc định.
   `CourseSnapshots`. Pipeline hiện cũng chưa có trường `approval_status` cho
   quyết định duyệt thủ công độc lập với `quality_status`; phần này là thiết kế
   mục tiêu theo phân công nhóm.
-- Repository hiện có `M0`, `M1`, `M2`, candidate filter, bộ dựng explanation
-  có nguồn và bảng lưu `RecommendationRuns`/`RecommendationItems`. Backend có
-  endpoint nội bộ nhận trace tại `POST /api/v1/recommendations/runs`. Chưa có
-  online recommender orchestrator gọi các ranker rồi gửi trace, cũng chưa có
-  các bảng `DatasetVersions`/`CourseSnapshots` hay schema `analytics`; không
-  được xem endpoint lưu trace là bằng chứng ranking production đã chạy.
+- Repository hiện có ranker `M0`, `M1`, `M2`, candidate filter, API
+  `POST /recommendations/rank`, explanation builder, evaluation runner, cùng
+  `RecommendationRuns`/`RecommendationItems` và endpoint Backend
+  `POST /api/v1/recommendations/runs` để lưu trace. Luồng gọi AI rồi tự động
+  chuyển trace sang Backend cần được kiểm tra riêng; sự hiện diện của hai
+  endpoint không chứng minh tích hợp end-to-end đã chạy trên production.
+- Schema `analytics` có DDL, SQLAlchemy models, Alembic migrations và ETL
+  engine trong repo; việc các artifact này tồn tại không chứng minh migration,
+  quyền `analytics_ro` hay reconciliation đã được xác minh trên database đích.
+- Chưa có bảng OLTP `DatasetVersions`/`CourseSnapshots` và chưa tách quyết định
+  duyệt nghiệp vụ thành `approval_status` trong pipeline Crawl. Release hiện là
+  file; không đồng nhất `dim_dataset_version` của DW với registry nguồn.
 
 ## 2. Nguyên tắc hợp đồng
 
@@ -205,8 +212,6 @@ kỹ năng.
 | `offer_type` | `INTERNAL` / `EXTERNAL_REFERENCE` | Không | Phân biệt khóa nội bộ và khóa tham khảo ngoài. |
 | `approval_status` | enum trạng thái | Không | Chỉ `approved` được đưa vào tập ứng viên. |
 
-| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Không | Chỉ `approved_candidate` và snapshot thuộc version `published` được xét tiếp. |
-=======
 | `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
 | `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
 | `snapshot_hash` | SHA-256 string | Không | Hash canonical của các feature đã chuẩn hóa, dùng xác minh input/version; không thay thế `dataset_version_id`. |
@@ -222,12 +227,6 @@ Mỗi object trong `direct_skills`/`inferred_skills` có hợp đồng:
 
 `prerequisite_skill_ids` và `prerequisite_course_ids` dùng cùng quy ước danh sách:
 `null` là chưa biết; `[]` là đã kiểm tra và không có prerequisite.
-=======
-| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
-
-
-| `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
-
 ### 3.3. Ý nghĩa đầu vào theo mô hình
 
 | Mô hình | Sử dụng | Không được làm |
@@ -422,14 +421,14 @@ flowchart LR
         SRC["Nguồn khóa học công khai"] --> RAW["Raw bất biến theo batch"]
         RAW --> STG["Staging: chuẩn hóa, khử trùng, kiểm tra chất lượng"]
         STG --> REVIEW["Duyệt thủ công / quality gate"]
-        REVIEW -->         RELEASE["File release đã duyệt (DB DatasetVersions/CourseSnapshots là mục tiêu)"]
+        REVIEW --> RELEASE["File release đã duyệt (DatasetVersions/CourseSnapshots trong OLTP là mục tiêu)"]
     end
 
     subgraph OLTP["PostgreSQL OLTP (Tài)"]
-        PROFILE["StudentProfiles / CareerGoals / StudentSkills / Intake"]
-        TAXONOMY["Skills / SkillPrerequisites"]
+        PROFILE["StudentProfiles / CareerGoals / StudentSkills / Intake (mục tiêu)"]
+        TAXONOMY["Skills / SkillPrerequisites (mục tiêu)"]
         BUSINESS["Courses / Categories / Enrollments / Payments"]
-        EVENTS["LearningEvents / RecommendationRuns / RecommendationItems"]
+        EVENTS["RecommendationRuns / Items (đã có model/API); LearningEvents (mục tiêu)"]
     end
 
     PROFILE --> API["Backend: xác thực + dựng hợp đồng"]
@@ -442,8 +441,8 @@ flowchart LR
     RANK --> RESPONSE["Top-K + điểm + giải thích + cảnh báo"]
     RESPONSE --> APP["Ứng dụng SmartEdu"]
 
-    subgraph DW["PostgreSQL schema analytics (Tiến)"]
-        ETL["Batch ETL idempotent"]
+    subgraph DW["PostgreSQL schema analytics (DDL / model / migration / ETL trong repo)"]
+        ETL["Batch ETL idempotent (cần xác minh trên DB đích)"]
         DIM["Dimensions dùng chung"]
         FACT["Fact tables theo grain riêng"]
         BI["Apache Superset / báo cáo BI"]

@@ -9,10 +9,7 @@ Hướng dẫn cài đặt, Docker Compose và biến môi trường được đ
 - [Hợp đồng dữ liệu AI gợi ý & vùng Analytics](architecture/ai-recommendation-analytics-contract.md)
 - [Thiết kế & Tạo Star Schema Data Warehouse](architecture/star-schema-design.md)
 - [Đặc tả Pipeline Batch ETL Idempotent & Kiểm tra nạp](architecture/etl-pipeline-specification.md)
-- [Dataset và KPI cho Dashboard BI D1–D3](architecture/bi-dashboards.md)
-=======
-- [Apache Superset và ba dashboard BI](architecture/bi-dashboards.md)
-- [Mapping Manifesto & Star Schema Analytics](architecture/star-schema-design.md)
+- [Apache Superset và ba dashboard BI D1–D3](architecture/bi-dashboards.md)
 - [Lưu trữ & bộ nhớ đệm](architecture/storage-and-cache.md)
 - [Quy trình AI Agent & RAG](architecture/ai-agent-workflow.md)
 
