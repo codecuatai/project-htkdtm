@@ -34,13 +34,13 @@
     {
       "id": "D3",
       "title": "D3 — Đào tạo & AI",
-      "dataset": "analytics.v_bi_d3_learning_ai",
+      "datasets": ["analytics.v_bi_d3_learning_ai", "analytics.v_bi_d3_recommendation"],
       "charts": [
         {"id": "enrollments", "type": "big_number_total", "metric": "SUM(enrollment_count)"},
         {"id": "completion_rate_30d", "type": "big_number", "metric": "SUM(completed_within_30d) / NULLIF(SUM(mature_30d_enrollment_count), 0)", "status_column": "completion_rate_30d_status"},
         {"id": "avg_quiz", "type": "big_number", "metric": "SUM(quiz_score_sum) / NULLIF(SUM(quiz_score_count), 0)"},
-        {"id": "recommendation_ctr", "type": "big_number", "metric": "SUM(clicks) / NULLIF(SUM(impressions), 0)", "group_by": ["model_name"], "status_column": "ctr_status"},
-        {"id": "ndcg_at_5", "type": "table", "columns": ["model_name", "model_version", "ndcg_at_5", "ndcg_at_5_status"]}
+        {"id": "recommendation_ctr", "dataset": "analytics.v_bi_d3_recommendation", "type": "big_number", "metric": "SUM(clicks) / NULLIF(SUM(impressions), 0)", "group_by": ["model_name"], "status_column": "ctr_status"},
+        {"id": "ndcg_at_5", "dataset": "analytics.v_bi_d3_recommendation", "type": "table", "columns": ["model_name", "model_version", "ndcg_at_5", "ndcg_at_5_status"]}
       ]
     }
   ],

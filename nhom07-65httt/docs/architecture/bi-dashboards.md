@@ -2,6 +2,8 @@
 
 Migration `g1a2b3c4d5e6` tạo ba dataset view để Superset dùng trực tiếp. Mỗi view
 giữ grain độc lập, vì vậy không nối Fact tiền với Fact học tập ở mức dòng.
+Trong D3, dữ liệu học/enrollment và impression/model nằm ở hai view khác nhau;
+không cộng enrollment/quiz sau khi join với nhiều model vì sẽ nhân đôi.
 
 | Dashboard | Dataset view | KPI có nguồn hiện tại | KPI chưa có nguồn |
 |---|---|---|---|
@@ -17,6 +19,17 @@ Dataset D1 lấy ngày snapshot từ `dim_course.effective_from`; D2 và D3 dùn
 Fact. Filter model chỉ có ý nghĩa ở D3. Category được lấy từ category primary
 để một khóa không nhân đôi KPI. D2 bắt buộc lọc `environment='SANDBOX'` cho
 KPI thu ròng demo; không cộng chéo currency.
+
+## Đối chiếu và Superset MCP
+
+Chạy `analytics/reconciliation_queries.sql` sau migration. Query trả 11 dòng
+KPI, gồm đối chiếu nguồn và dataset view, chênh lệch, và trạng thái
+`MATCHED`/`MISMATCH`/`UNAVAILABLE_AS_EXPECTED`. Các KPI thiếu nguồn được kiểm
+tra cả hai phía cùng null thay vì quy thành 0.
+
+Biên bản Superset MCP nằm tại `analytics/dashboards/mcp-experiment.md`. Nếu
+Superset/MCP chưa kết nối, dùng biên bản để ghi rõ lần thử không thực hiện
+được; không coi dashboard spec là chart đã tạo trong Superset.
 
 ## Hiển thị số liệu thiếu
 
