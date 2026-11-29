@@ -1,6 +1,7 @@
 """Contract tests for the versioned Superset database and dashboard bundle."""
 
 import json
+import ast
 import os
 from pathlib import Path
 import tempfile
@@ -146,6 +147,33 @@ class SupersetBundleTests(unittest.TestCase):
             filters = dashboard["metadata"]["native_filter_configuration"]
             self.assertTrue(any(item["name"] == "Môi trường" for item in filters))
             self.assertIn("REAL/SANDBOX/DEMO", dashboard["description"])
+
+    def test_alembic_migration_graph_has_unique_revision_ids_and_one_merge_head(self):
+        revisions_dir = Path(__file__).parents[2] / "backend" / "alembic" / "versions"
+        revisions = {}
+        parents = {}
+        for migration in revisions_dir.glob("*.py"):
+            tree = ast.parse(migration.read_text(encoding="utf-8"), filename=str(migration))
+            assignments = {
+                target.id: ast.literal_eval(node.value)
+                for node in tree.body
+                if isinstance(node, (ast.Assign, ast.AnnAssign))
+                for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                if isinstance(target, ast.Name)
+                and target.id in {"revision", "down_revision"}
+                and node.value is not None
+            }
+            revision = assignments.get("revision")
+            if revision:
+                self.assertNotIn(revision, revisions, f"duplicate Alembic revision {revision}")
+                revisions[revision] = migration.name
+                parent = assignments.get("down_revision")
+                parents[revision] = set(parent) if isinstance(parent, (tuple, list)) else ({parent} if parent else set())
+
+        merge = revisions_dir / "f1e2d3c4b5a6_merge_analytics_and_model_evaluation_heads.py"
+        self.assertTrue(merge.exists())
+        self.assertEqual(revisions["f1e2d3c4b5a6"], merge.name)
+        self.assertEqual(set(revisions) - {parent for ancestors in parents.values() for parent in ancestors}, {"f1e2d3c4b5a6"})
 
     def test_database_grants_are_narrow_and_verified_at_startup(self):
         sql = (Path(__file__).parents[1] / "analytics_readonly.sql").read_text(encoding="utf-8")
