@@ -32,6 +32,11 @@ aggregate learner data without exposing learner identifiers. The PostgreSQL
 role guard also checks that the D1 view is readable and no table write
 privilege exists in application or analytics schemas.
 
+The grants service waits up to five minutes for the D3 BI view that marks the
+analytics migrations as ready, then exits with a migration hint if it is still
+missing. Set `ANALYTICS_SCHEMA_WAIT_ATTEMPTS` only when a slower migration
+environment needs a different timeout.
+
 Superset metadata is stored in its persistent `superset_home` volume. Back up
 that volume along with PostgreSQL if dashboard metadata or local authentication
 must survive host replacement.
