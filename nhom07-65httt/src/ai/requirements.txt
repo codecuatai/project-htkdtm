@@ -1,6 +1,7 @@
 # AI Services Requirements
 fastapi==0.115.0
 uvicorn[standard]==0.27.0
+httpx==0.28.1
 google-genai==2.33.0
 
 qdrant-client==1.7.0

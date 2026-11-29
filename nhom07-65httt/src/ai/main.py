@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 import json as _json
 import logging
 import time
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.gzip import GZipMiddleware
@@ -158,7 +159,42 @@ async def recommendation_rank(
     """Rank approved course snapshots with M0, M1, or M2."""
     started = time.perf_counter()
     try:
-        return await run_in_threadpool(rank_recommendations, payload)
+        response = await run_in_threadpool(rank_recommendations, payload)
+        trace_persisted = None
+        trace_url_configured = bool(
+            os.environ.get("RECOMMENDATION_TRACE_URL", "").strip()
+        )
+        if trace_url_configured and response.items and response._audit_trace is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Recommendation trace could not be built; no results returned",
+            )
+        if response._audit_trace is not None:
+            try:
+                trace_persisted = await _persist_recommendation_trace(
+                    response._audit_trace
+                )
+            except Exception:
+                logging.getLogger("ai.recommendations").exception(
+                    "Recommendation trace persistence failed"
+                )
+                if trace_url_configured:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Recommendation trace could not be persisted; no results returned",
+                    )
+                raise
+        return response.model_copy(
+            update={
+                "trace_persisted": trace_persisted,
+                "processing_time_ms": round(
+                    (time.perf_counter() - started) * 1000,
+                    3,
+                ),
+            }
+        )
+    except HTTPException:
+        raise
     except Exception:
         logging.getLogger("ai.recommendations").exception(
             "Recommendation endpoint failed before a safe candidate set was available"
@@ -168,6 +204,27 @@ async def recommendation_rank(
             started,
             reason="recommendation_service_unavailable",
         )
+
+
+async def _persist_recommendation_trace(trace: dict[str, object]) -> bool | None:
+    """Forward the complete trace to the backend; None means persistence is disabled."""
+    trace_url = os.environ.get("RECOMMENDATION_TRACE_URL", "").strip()
+    if not trace_url:
+        return None
+    api_key = settings.INTERNAL_API_KEY
+    if not api_key:
+        raise RuntimeError(
+            "INTERNAL_API_KEY is required to persist recommendation traces"
+        )
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        response = await client.post(
+            trace_url,
+            json=trace,
+            headers={"X-Internal-API-Key": api_key},
+        )
+        response.raise_for_status()
+    return True
 
 
 @app.post("/chat/ask", response_model=ChatResponse)
