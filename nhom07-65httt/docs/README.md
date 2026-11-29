@@ -7,6 +7,7 @@ Hướng dẫn cài đặt, Docker Compose và biến môi trường được đ
 - [Giao tiếp giữa các service](architecture/service-communication.md)
 - [Lược đồ cơ sở dữ liệu](architecture/database-schema.md)
 - [Hợp đồng dữ liệu AI gợi ý & vùng Analytics](architecture/ai-recommendation-analytics-contract.md)
+- [Từ điển kỹ năng chuẩn (Skill Taxonomy) & Đồ thị tiên quyết](architecture/skill-taxonomy.md)
 - [Thiết kế & Tạo Star Schema Data Warehouse](architecture/star-schema-design.md)
 - [Đặc tả Pipeline Batch ETL Idempotent & Kiểm tra nạp](architecture/etl-pipeline-specification.md)
 - [Apache Superset và ba dashboard BI D1–D3](architecture/bi-dashboards.md)
