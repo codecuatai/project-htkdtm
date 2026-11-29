@@ -163,9 +163,10 @@ def test_rank_endpoint_reports_trace_persistence_failure(monkeypatch):
     )
 
     assert response.status_code == 503
-    assert response.json()["detail"] == (
+    assert response.json()["detail"]["message"] == (
         "Recommendation trace could not be persisted; no results returned"
     )
+    assert response.json()["detail"]["processing_time_ms"] >= 0
 
 
 def test_m2_api_returns_hybrid_components_and_skill_roadmap(

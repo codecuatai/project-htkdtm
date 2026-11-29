@@ -167,7 +167,13 @@ async def recommendation_rank(
         if trace_url_configured and response.items and response._audit_trace is None:
             raise HTTPException(
                 status_code=503,
-                detail="Recommendation trace could not be built; no results returned",
+                detail={
+                    "message": "Recommendation trace could not be built; no results returned",
+                    "processing_time_ms": round(
+                        (time.perf_counter() - started) * 1000,
+                        3,
+                    ),
+                },
             )
         if response._audit_trace is not None:
             try:
@@ -181,7 +187,13 @@ async def recommendation_rank(
                 if trace_url_configured:
                     raise HTTPException(
                         status_code=503,
-                        detail="Recommendation trace could not be persisted; no results returned",
+                        detail={
+                            "message": "Recommendation trace could not be persisted; no results returned",
+                            "processing_time_ms": round(
+                                (time.perf_counter() - started) * 1000,
+                                3,
+                            ),
+                        },
                     )
                 raise
         return response.model_copy(

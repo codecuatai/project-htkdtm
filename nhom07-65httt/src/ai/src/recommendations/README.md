@@ -141,8 +141,9 @@ details, and a course snapshot per returned item. The online
 `RECOMMENDATION_TRACE_URL` using `X-Internal-API-Key`; Docker Compose points it
 to the backend's `POST /api/v1/recommendations/runs`. The response reports
 `trace_persisted: true` after the backend accepts it. If persistence is enabled
-but fails, the endpoint returns HTTP 503 without recommendation items, so a
-result is never delivered without its audit trace. With persistence disabled,
+but fails, the endpoint returns HTTP 503 without recommendation items and
+includes `processing_time_ms` in the error detail, so a result is never
+delivered without its audit trace. With persistence disabled,
 `trace_persisted` is `null`; configure the URL for deployments that require
 durable traces. The backend stores accepted traces
 transactionally in `RecommendationRuns` and `RecommendationItems`; repeated
