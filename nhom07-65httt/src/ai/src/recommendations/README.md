@@ -1,5 +1,24 @@
 # Recommendation rankers
 
+## Internal rank API
+
+`POST /recommendations/rank` accepts `model_version` (`M0`, `M1`, or `M2`),
+dataset version, catalog snapshot, learner profile, eligibility constraints,
+course prerequisite map, and optional skill graph. It uses the shared hard
+filter before ranking and returns ranked course IDs, score/components,
+evidence-backed explanation, missing-field warnings, roadmap, resolved model
+version, dataset version, candidate-set hash, fallback reason, and request
+latency. Send the service's `X-Internal-API-Key`; catalog and learner data must
+be prepared and authorized by Backend. Ranker exceptions are logged and return
+a popularity fallback over only the eligible candidate pool.
+
+The M1 encoder stays lazy and is constructed on first semantic request so AI
+service startup and health probes do not block on model download. Prewarm M1
+with `precompute_catalog()` when publishing the dataset snapshot; the endpoint
+reuses its process-local ranker and versioned disk cache. This endpoint currently
+does not persist `RecommendationRuns`/`RecommendationItems`; durable audit
+storage remains a Backend integration requirement.
+
 ## Evidence-based explanations
 
 `explanation_builder.build_course_explanation()` emits stable reason codes,

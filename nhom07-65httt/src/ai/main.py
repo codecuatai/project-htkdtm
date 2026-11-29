@@ -37,6 +37,7 @@ from src.schemas.responses import (
     TokenUsage,
 )
 from src.workflows.graph import build_graph
+from src.schemas.recommendations import RecommendationRankRequest
 
 workflow = None
 
@@ -56,7 +57,7 @@ async def lifespan(app: FastAPI):
     log = logging.getLogger("ai.lifespan")
     try:
         get_qdrant_client()
-    except Exception as exc:
+    except Exception:
         log.warning("Qdrant init deferred: %s", exc)
     try:
         workflow = build_graph()
@@ -92,6 +93,189 @@ app = FastAPI(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.post("/recommendations/rank")
+async def rank_recommendations(
+    payload: RecommendationRankRequest,
+    x_internal_api_key: str = Header(..., alias="X-Internal-API-Key"),
+):
+    """Rank a backend-filterable catalog with M0/M1/M2 and safe fallback."""
+    import logging
+    import time
+    from dataclasses import asdict
+
+    if not secrets.compare_digest(x_internal_api_key, settings.INTERNAL_API_KEY):
+        raise HTTPException(status_code=403, detail="Forbidden: Invalid Internal API Key")
+
+    from src.recommendations.candidate_filter import (
+        CandidateConstraints,
+        LearnerConstraints,
+        filter_candidates,
+    )
+    from src.recommendations.explanation_builder import build_course_explanation
+    from src.recommendations.m1_semantic import M1SemanticRanker
+    from src.recommendations.m2_hybrid import (
+        M2HybridRanker,
+        WeightedTargetSkill,
+    )
+    from src.recommendations.tfidf_baseline import (
+        CourseDocument,
+        LearnerProfile,
+        TfidfBaseline,
+    )
+
+    started = time.perf_counter()
+    logger = logging.getLogger("ai.recommendations")
+    catalog = tuple(
+        CourseDocument(
+            course_id=item.course_id,
+            title=item.title,
+            description=item.description,
+            skills=tuple(item.skills),
+            skill_ids=tuple(item.skill_ids) if item.skill_ids is not None else None,
+            level=item.level,
+            popularity_score=item.popularity_score,
+        )
+        for item in payload.courses
+    )
+    base_profile = LearnerProfile(
+        learner_key=payload.learner_key,
+        goals=tuple(payload.goals or ()),
+        current_skills=tuple(payload.current_skills or ()),
+        target_text=payload.target_text,
+    )
+    filtered = filter_candidates(
+        [CandidateConstraints(
+            course_id=item.course_id,
+            approval_status=item.approval_status,
+            offer_type=item.offer_type,
+            price_amount=item.price_amount,
+            price_currency=item.price_currency,
+            required_hours_per_week=item.required_hours_per_week,
+            popularity_score=item.popularity_score,
+        ) for item in payload.courses],
+        LearnerConstraints(
+            max_budget_amount=payload.max_budget_amount,
+            budget_currency=payload.budget_currency,
+            available_hours_per_week=payload.available_hours_per_week,
+            purchased_course_ids=payload.purchased_course_ids,
+            enrolled_course_ids=payload.enrolled_course_ids,
+            completed_course_ids=payload.completed_course_ids,
+            allowed_offer_types=payload.allowed_offer_types,
+        ),
+        payload.course_prerequisites,
+        ranker_profile=base_profile,
+    )
+    profile = filtered.profile_for(base_profile)
+    course_by_id = {item.course_id: item for item in payload.courses}
+    warnings = list(filtered.missing_fields_warning)
+    ranked: list[dict] = []
+    components_by_id: dict[str, object] = {}
+    used_version = payload.model_version
+    fallback_reason = filtered.fallback_reason
+    try:
+        if filtered.eligible_candidate_ids:
+            if payload.model_version == "M0":
+                results = TfidfBaseline(catalog).rank(profile, top_k=payload.top_k)
+                ranked = [{"course_id": x.course.course_id, "rank": x.rank,
+                           "score": x.score, "score_components": None,
+                           "reason": x.fallback_reason or x.ranking_method} for x in results]
+                model_version = "m0-tfidf-v1"
+                fallback_reason = results[0].fallback_reason if results else fallback_reason
+            elif payload.model_version == "M1":
+                ranker = getattr(app.state, "m1_recommendation_ranker", None)
+                if ranker is None:
+                    ranker = M1SemanticRanker()
+                    app.state.m1_recommendation_ranker = ranker
+                result = ranker.rank(dataset_version_id=payload.dataset_version,
+                                     courses=catalog, profile=profile, top_k=payload.top_k)
+                ranked = [{"course_id": x.course_id, "rank": x.rank, "score": x.score,
+                           "score_components": None,
+                           "reason": "semantic_match" if x.score is not None else result.fallback_reason}
+                          for x in result.ranked_courses]
+                model_version = result.model_version
+                fallback_reason = result.fallback_reason
+            else:
+                ranker = getattr(app.state, "m1_recommendation_ranker", None)
+                if ranker is None:
+                    ranker = M1SemanticRanker()
+                    app.state.m1_recommendation_ranker = ranker
+                hybrid = M2HybridRanker(ranker)
+                targets = None if payload.target_skill_ids is None else tuple(
+                    WeightedTargetSkill(skill_id=item["skill_id"], label=item["label"],
+                                        weight=item["weight"])
+                    for item in payload.target_skill_ids
+                )
+                result = hybrid.rank(
+                    dataset_version_id=payload.dataset_version, courses=catalog,
+                    profile=profile, target_skills=targets,
+                    current_skill_ids=payload.current_skill_ids,
+                    target_level=payload.target_level,
+                    skill_prerequisites=payload.skill_prerequisites,
+                    top_k=payload.top_k,
+                )
+                ranked = [{"course_id": x.course.course_id, "rank": x.rank,
+                           "score": x.components.score,
+                           "score_components": x.components.as_dict(),
+                           "reason": x.components.completeness}
+                          for x in result.ranked_courses]
+                components_by_id = {x.course.course_id: x.components
+                                    for x in result.ranked_courses}
+                model_version = result.model_version
+                fallback_reason = result.semantic_fallback_reason
+                if result.roadmap_warning:
+                    warnings.append(result.roadmap_warning)
+                roadmap = ([asdict(step) for step in result.skill_roadmap]
+                           if result.skill_roadmap is not None else None)
+        else:
+            model_version = payload.model_version
+            roadmap = None
+    except Exception as exc:
+        logger.exception("Recommendation ranker failed; returning safe fallback")
+        warnings.append("ranker_unavailable")
+        fallback_reason = "ranker_error"
+        used_version = f"{payload.model_version}-fallback"
+        model_version = used_version
+        roadmap = None
+        eligible = [course_by_id[item] for item in filtered.fallback_candidate_ids]
+        eligible.sort(key=lambda item: (item.popularity_score is None,
+                                        -(item.popularity_score or 0), item.course_id))
+        ranked = [{"course_id": item.course_id, "rank": index, "score": None,
+                   "score_components": None, "reason": "popularity_fallback"}
+                  for index, item in enumerate(eligible[:payload.top_k], 1)]
+
+    results_out = []
+    for row in ranked:
+        source_course = course_by_id[row["course_id"]]
+        explanation = build_course_explanation(
+            course=next(course for course in catalog if course.course_id == row["course_id"]),
+            learner_skill_ids=payload.current_skill_ids,
+            target_skill_ids=([item["skill_id"] for item in payload.target_skill_ids]
+                              if payload.target_skill_ids is not None else None),
+            completed_prerequisite_skill_ids=payload.current_skill_ids,
+            target_level=payload.target_level,
+            score_components=components_by_id.get(row["course_id"]),
+            price_amount=source_course.price_amount,
+            price_currency=source_course.price_currency,
+            duration_minutes=source_course.duration_minutes,
+            missing_fields=filtered.missing_fields_warning,
+        )
+        results_out.append({**row, "explanation": asdict(explanation)})
+    return {
+        "request_id": payload.request_id,
+        "model": payload.model_version,
+        "model_version": model_version,
+        "dataset_version": payload.dataset_version,
+        "candidate_set_hash": __import__("hashlib").sha256(
+            "\n".join(filtered.eligible_candidate_ids).encode("utf-8")
+        ).hexdigest(),
+        "results": results_out,
+        "fallback_reason": fallback_reason,
+        "missing_fields_warning": list(dict.fromkeys(warnings)),
+        "skill_roadmap": roadmap,
+        "latency_ms": round((time.perf_counter() - started) * 1000, 3),
+    }
 
 
 async def verify_internal_key(x_internal_api_key: str = Header(..., alias="X-Internal-API-Key")):
