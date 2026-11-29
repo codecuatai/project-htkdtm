@@ -209,11 +209,7 @@ kỹ năng.
 | `prerequisite_skill_ids` | mảng skill ID | Có | Feature riêng cho lộ trình kỹ năng; không thay thế `prerequisite_course_ids` trong hard filter. |
 | `offer_type` | `INTERNAL` / `EXTERNAL_REFERENCE` | Không | Phân biệt khóa nội bộ và khóa tham khảo ngoài. |
 | `approval_status` | enum trạng thái | Không | Chỉ `approved` được đưa vào tập ứng viên. |
-<<<<<<< Updated upstream
-| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Không | Chỉ `approved_candidate` và snapshot thuộc version `published` được xét tiếp. |
-=======
 | `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
->>>>>>> Stashed changes
 | `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
 | `snapshot_hash` | SHA-256 string | Không | Hash canonical của các feature đã chuẩn hóa, dùng xác minh input/version; không thay thế `dataset_version_id`. |
 

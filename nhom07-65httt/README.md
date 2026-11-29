@@ -4,7 +4,7 @@
 > **Học phần:** Hệ Thống Kinh Doanh Thông Minh · **Lớp:** 65HTTT · **Giảng viên hướng dẫn:** Đỗ Oanh Cường  
 > **Thông tin thành viên:** [danhsachnhom.md](./danhsachnhom.md) · **Kho tài liệu đầy đủ:** [docs/README.md](./docs/README.md)
 
-Mã nguồn trong [`src/`](./src/) được tổ chức theo mô hình monorepo 4 service độc lập (`frontend/`, `backend/`, `ai/`, `worker/`), dùng chung một file điều phối Docker [`src/compose.yaml`](./src/compose.yaml) và một file biến môi trường `src/.env` duy nhất.
+Mã nguồn trong [`src/`](./src/) được tổ chức theo mô hình monorepo gồm các service ứng dụng (`frontend/`, `backend/`, `ai/`, `worker/`) và BI tùy chọn (Apache Superset), dùng chung một file điều phối Docker [`src/compose.yaml`](./src/compose.yaml) và một file biến môi trường `src/.env` duy nhất.
 
 ---
 
@@ -28,6 +28,7 @@ Trình duyệt ──HTTP / SSE──> Next.js Web (3000) ──HTTP──> Back
                                                             └──MinIO
 AI Service ──> Qdrant và Redis
 Worker ──────> PostgreSQL 14, MinIO, Qdrant và AI Service
+Superset ────> PostgreSQL analytics (analytics_ro: SELECT only)
 ```
 
 | Thành phần | Thư mục / Tệp | Công nghệ chính | Cổng mặc định |
@@ -36,6 +37,7 @@ Worker ──────> PostgreSQL 14, MinIO, Qdrant và AI Service
 | **Backend API** | `src/backend/` | FastAPI, SQLAlchemy (Async), Alembic, Pydantic v2, Redis Cache, `slowapi` | `8000` |
 | **AI Service** | `src/ai/` | FastAPI, luồng RAG đa bước bằng `asyncio` (`GraphState`), Gemini LLM, `all-MiniLM-L6-v2`, Qdrant | `8001` *(nội bộ Compose)* |
 | **Worker** | `src/worker/` | Celery, Redis Broker, PyMuPDF (`fitz`), `pdfplumber`, FFmpeg, Whisper, Tesseract OCR | — |
+| **BI** | `src/superset/` | Apache Superset 6.1.0, kết nối PostgreSQL qua role `analytics_ro` chỉ đọc | `8088` |
 | **Hạ tầng** | `src/compose.yaml` | PostgreSQL 14 (`postgres:14-alpine`), Redis 7 (`redis:7-alpine`), Qdrant (`v1.12.5`), MinIO | `5432`, `6379`, `6333`, `9000` / `9001` |
 
 > **Lưu ý kiến trúc:** Trình duyệt chỉ gọi các đường dẫn `/api/:path*`; Next.js proxy các lời gọi này tới `http://api:8000` trong mạng Docker. Toàn bộ giao tiếp đồng bộ giữa `backend`/`worker` với `ai` được bảo vệ bằng header `X-Internal-API-Key`.
@@ -57,13 +59,14 @@ nhom07-65httt/
     ├── .env.example           # Mẫu biến môi trường dùng chung cho toàn bộ service
     ├── .dockerignore          # Quy tắc loại trừ ngữ cảnh build Docker
     ├── .python-version        # Phiên bản Python mục tiêu (3.11)
-    ├── compose.yaml           # Định nghĩa toàn bộ cụm container (hạ tầng + 4 service)
+    ├── compose.yaml           # Hạ tầng, 4 service ứng dụng và profile BI tùy chọn
     ├── python.Dockerfile      # Dockerfile đa mục tiêu cho api, ai và worker
     ├── ruff.toml              # Cấu hình lint Python dùng chung
     ├── frontend/              # Ứng dụng Next.js 16 + Dockerfile + đặc tả UI giảng dạy
     ├── backend/               # Dịch vụ API Gateway FastAPI + Alembic migrations
     ├── ai/                    # Dịch vụ AI RAG (FastAPI + asyncio workflow + Qdrant/LLM)
-    └── worker/                # Tiến trình Celery xử lý tệp nền & tác vụ AI
+    ├── worker/                # Tiến trình Celery xử lý tệp nền & tác vụ AI
+    └── superset/              # Superset, tạo role chỉ đọc và import dashboard D1/D2/D3
 ```
 
 ---
@@ -95,6 +98,9 @@ Mở tệp `src/.env` và cập nhật **bắt buộc** toàn bộ các giá tr�
 | `SECRET_KEY` | Chuỗi bí mật JWT (tối thiểu **32 ký tự**) | Không dùng các chuỗi mặc định yếu (`changeme`, `secret`...) |
 | `AI_KEY_ENCRYPTION_KEY` | Khóa mã hóa khóa AI (tối thiểu 32 byte hex hoặc Fernet key) | Dùng mã hóa API key lưu trong bảng AI Key Vault |
 | `INTERNAL_API_KEY` | Khóa xác thực nội bộ (tối thiểu **16 ký tự**) | Dùng cho header `X-Internal-API-Key` tới `ai/` |
+| `ANALYTICS_RO_PASSWORD` | Mật khẩu riêng cho `analytics_ro` | Dùng chuỗi ngẫu nhiên; không dùng lại `DB_PASSWORD` |
+| `SUPERSET_SECRET_KEY` | Secret key ngẫu nhiên, dài và riêng cho Superset | Bắt buộc để mã hóa metadata Superset |
+| `SUPERSET_ADMIN_PASSWORD` | Mật khẩu riêng cho Superset admin | Không dùng lại mật khẩu ứng dụng |
 
 **Các biến tùy chọn (điền khi cần dùng tính năng tương ứng):**
 - **AI LLM:** Thêm Gemini API key và chọn model trong Admin → Khóa API & AI. Không cần đặt `GEMINI_API_KEY` hoặc `GEMINI_MODEL` trong môi trường chạy.
@@ -104,7 +110,7 @@ Mở tệp `src/.env` và cập nhật **bắt buộc** toàn bộ các giá tr�
 
 Có thể tạo nhanh các khóa bí mật bằng Docker:
 ```powershell
-docker run --rm python:3.11-alpine python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32)); print('INTERNAL_API_KEY=' + secrets.token_hex(16)); print('AI_KEY_ENCRYPTION_KEY=' + secrets.token_hex(32))"
+docker run --rm python:3.11-alpine python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32)); print('INTERNAL_API_KEY=' + secrets.token_hex(16)); print('AI_KEY_ENCRYPTION_KEY=' + secrets.token_hex(32)); print('ANALYTICS_RO_PASSWORD=' + secrets.token_hex(32)); print('SUPERSET_SECRET_KEY=' + secrets.token_hex(48)); print('SUPERSET_ADMIN_PASSWORD=' + secrets.token_urlsafe(24))"
 ```
 
 ---
@@ -120,11 +126,14 @@ docker compose up -d --build
 # Khởi tạo hoặc cập nhật các bảng PostgreSQL
 docker compose --profile tools run --rm migrate
 
+# Khởi động Superset cùng user analytics_ro và ba dashboard BI
+docker compose --profile bi up -d --build superset
+
 # Kiểm tra trạng thái các container
 docker compose ps
 ```
 
-Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT` và `WEB_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi.
+Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi. Superset chờ migration tạo các BI view; hãy chạy migration trước khi bật profile `bi`.
 
 ### Khởi Tạo Dữ Liệu Ban Đầu (Tùy Chọn)
 
@@ -143,14 +152,15 @@ docker compose exec -e ADMIN_PASSWORD="<MatKhauAdminManh>" api python -m app.cor
 - **Tài liệu Backend API (ReDoc):** `http://localhost:8000/redoc`
 - **Kiểm tra sức khỏe API Gateway:** `http://localhost:8000/health/ready`
 - **MinIO Console:** `http://localhost:9001` *(đăng nhập bằng `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`)*
+- **Apache Superset:** `http://localhost:8088` *(đăng nhập bằng `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD`)*
 
 Nếu đã đổi `WEB_HOST_PORT` hoặc `API_HOST_PORT`, thay cổng trong các địa chỉ trên bằng giá trị tương ứng trong `src/.env`.
 
 ### Các Lệnh Vận Hành Hữu Ích
 
 ```bash
-# Theo dõi log của các dịch vụ ứng dụng
-docker compose logs -f api ai worker web
+# Theo dõi log của các dịch vụ ứng dụng và BI
+docker compose logs -f api ai worker web superset analytics-grants
 
 # Dừng toàn bộ container (giữ lại dữ liệu trong volumes)
 docker compose down

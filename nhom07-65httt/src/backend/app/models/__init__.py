@@ -1,17 +1,21 @@
 from app.models.ai_key import AiApiKey
 from app.models.ai_provider_setting import AiProviderSetting
 from app.models.analytics import (
+    BridgeCourseSkill,
     BridgeCourseCategory,
     DimCategory,
     DimCourse,
     DimDate,
     DimDatasetVersion,
     DimModel,
+    DimSkill,
     DimStudent,
     EtlBatchLog,
     FactCashTransaction,
+    FactCourseViewEvent,
     FactEnrollment,
     FactLearningDaily,
+    FactModelEvaluation,
     FactRecommendationEvent,
 )
 from app.models.announcement import Announcement
@@ -87,22 +91,20 @@ __all__ = [
     "SocialChatMessage",
     "AiApiKey",
     "AiProviderSetting",
-<<<<<<< Updated upstream
-=======
-    "RecommendationRun",
-    "RecommendationItem",
-    "ModelEvaluation",
     "DimDate",
     "DimStudent",
     "DimCourse",
     "DimCategory",
     "DimModel",
+    "DimSkill",
     "DimDatasetVersion",
     "BridgeCourseCategory",
+    "BridgeCourseSkill",
     "FactCashTransaction",
+    "FactCourseViewEvent",
     "FactEnrollment",
     "FactLearningDaily",
+    "FactModelEvaluation",
     "FactRecommendationEvent",
     "EtlBatchLog",
->>>>>>> Stashed changes
 ]
