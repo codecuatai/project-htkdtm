@@ -288,6 +288,7 @@ CREATE TABLE IF NOT EXISTS analytics.etl_batch_logs (
     batch_uuid VARCHAR(64) NOT NULL UNIQUE,
     source_name VARCHAR(64) NOT NULL,                          -- 'OLTP_PostgreSQL', 'Crawl_Dataset'...
     environment VARCHAR(16) NOT NULL DEFAULT 'SANDBOX',
+
     dataset_version VARCHAR(128) NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at TIMESTAMPTZ NULL,

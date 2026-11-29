@@ -1,8 +1,14 @@
 #!/bin/sh
 set -eu
-
 until [ "$(psql -X -tA -c "SELECT to_regnamespace('analytics') IS NOT NULL")" = "t" ]; do
     echo "Waiting for analytics schema migration..."
+while :; do
+    schema_ready="$(psql -X -tA -v ON_ERROR_STOP=1 \
+        -c "SELECT to_regclass('analytics.v_bi_d3_ndcg_at_5') IS NOT NULL")"
+    if [ "$schema_ready" = "t" ]; then
+        break
+    fi
+    echo "Waiting for the BI migrations to create analytics.v_bi_d3_ndcg_at_5..."
     sleep 5
 done
 

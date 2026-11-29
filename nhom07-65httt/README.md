@@ -4,7 +4,7 @@
 > **Học phần:** Hệ Thống Kinh Doanh Thông Minh · **Lớp:** 65HTTT · **Giảng viên hướng dẫn:** Đỗ Oanh Cường  
 > **Thông tin thành viên:** [danhsachnhom.md](./danhsachnhom.md) · **Kho tài liệu đầy đủ:** [docs/README.md](./docs/README.md)
 
-Mã nguồn trong [`src/`](./src/) được tổ chức theo mô hình monorepo 4 service độc lập (`frontend/`, `backend/`, `ai/`, `worker/`), dùng chung một file điều phối Docker [`src/compose.yaml`](./src/compose.yaml) và một file biến môi trường `src/.env` duy nhất.
+Mã nguồn trong [`src/`](./src/) được tổ chức theo mô hình monorepo gồm các service ứng dụng (`frontend/`, `backend/`, `ai/`, `worker/`) và BI tùy chọn (Apache Superset), dùng chung một file điều phối Docker [`src/compose.yaml`](./src/compose.yaml) và một file biến môi trường `src/.env` duy nhất.
 
 ---
 
@@ -28,6 +28,7 @@ Trình duyệt ──HTTP / SSE──> Next.js Web (3000) ──HTTP──> Back
                                                             └──MinIO
 AI Service ──> Qdrant và Redis
 Worker ──────> PostgreSQL 14, MinIO, Qdrant và AI Service
+Superset ────> PostgreSQL analytics (analytics_ro: SELECT only)
 ```
 
 | Thành phần | Thư mục / Tệp | Công nghệ chính | Cổng mặc định |
@@ -37,6 +38,9 @@ Worker ──────> PostgreSQL 14, MinIO, Qdrant và AI Service
 | **AI Service** | `src/ai/` | FastAPI, luồng RAG đa bước bằng `asyncio` (`GraphState`), Gemini LLM, `all-MiniLM-L6-v2`, Qdrant | `8001` *(nội bộ Compose)* |
 | **Worker** | `src/worker/` | Celery, Redis Broker, PyMuPDF (`fitz`), `pdfplumber`, FFmpeg, Whisper, Tesseract OCR | — |
 | **Hạ tầng & phân tích** | `src/compose.yaml`, `src/superset/` | PostgreSQL 14, Redis 7, Qdrant, MinIO, Apache Superset 6.1 | `5432`, `6379`, `6333`, `9000` / `9001`, Superset `8088` |
+=======
+| **BI** | `src/superset/` | Apache Superset 6.1.0, kết nối PostgreSQL qua role `analytics_ro` chỉ đọc | `8088` |
+| **Hạ tầng** | `src/compose.yaml` | PostgreSQL 14 (`postgres:14-alpine`), Redis 7 (`redis:7-alpine`), Qdrant (`v1.12.5`), MinIO | `5432`, `6379`, `6333`, `9000` / `9001` |
 
 > **Lưu ý kiến trúc:** Trình duyệt chỉ gọi các đường dẫn `/api/:path*`; Next.js proxy các lời gọi này tới `http://api:8000` trong mạng Docker. Toàn bộ giao tiếp đồng bộ giữa `backend`/`worker` với `ai` được bảo vệ bằng header `X-Internal-API-Key`.
 
@@ -57,13 +61,14 @@ nhom07-65httt/
     ├── .env.example           # Mẫu biến môi trường dùng chung cho toàn bộ service
     ├── .dockerignore          # Quy tắc loại trừ ngữ cảnh build Docker
     ├── .python-version        # Phiên bản Python mục tiêu (3.11)
-    ├── compose.yaml           # Định nghĩa toàn bộ cụm container (hạ tầng + 4 service)
+    ├── compose.yaml           # Hạ tầng, 4 service ứng dụng và profile BI tùy chọn
     ├── python.Dockerfile      # Dockerfile đa mục tiêu cho api, ai và worker
     ├── ruff.toml              # Cấu hình lint Python dùng chung
     ├── frontend/              # Ứng dụng Next.js 16 + Dockerfile + đặc tả UI giảng dạy
     ├── backend/               # Dịch vụ API Gateway FastAPI + Alembic migrations
     ├── ai/                    # Dịch vụ AI RAG (FastAPI + asyncio workflow + Qdrant/LLM)
-    └── worker/                # Tiến trình Celery xử lý tệp nền & tác vụ AI
+    ├── worker/                # Tiến trình Celery xử lý tệp nền & tác vụ AI
+    └── superset/              # Superset, tạo role chỉ đọc và import dashboard D1/D2/D3
 ```
 
 ---
@@ -98,6 +103,10 @@ Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng c�
 | `ANALYTICS_RO_PASSWORD` | Mật khẩu PostgreSQL của Superset | Dùng chuỗi hex; cùng giá trị được dùng trong URI kết nối `Analytics` |
 | `SUPERSET_SECRET_KEY` | Khóa ký phiên Superset | Sinh giá trị ngẫu nhiên riêng, tối thiểu 32 byte |
 | `SUPERSET_ADMIN_PASSWORD` | Mật khẩu đăng nhập Superset | Sinh mật khẩu mạnh; `SUPERSET_ADMIN_USER` mặc định là `admin` |
+=======
+| `ANALYTICS_RO_PASSWORD` | Mật khẩu riêng cho `analytics_ro` | Dùng chuỗi ngẫu nhiên; không dùng lại `DB_PASSWORD` |
+| `SUPERSET_SECRET_KEY` | Secret key ngẫu nhiên, dài và riêng cho Superset | Bắt buộc để mã hóa metadata Superset |
+| `SUPERSET_ADMIN_PASSWORD` | Mật khẩu riêng cho Superset admin | Không dùng lại mật khẩu ứng dụng |
 
 **Các biến tùy chọn (điền khi cần dùng tính năng tương ứng):**
 - **AI LLM:** Thêm Gemini API key và chọn model trong Admin → Khóa API & AI. Không cần đặt `GEMINI_API_KEY` hoặc `GEMINI_MODEL` trong môi trường chạy.
@@ -108,6 +117,8 @@ Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng c�
 Tạo nhanh các giá trị ngẫu nhiên bằng Docker rồi chép chúng vào các dòng tương ứng trong `.env` (giữ `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` đồng bộ với cặp `MINIO_ROOT_*` nếu chạy ứng dụng ngoài Compose):
 ```powershell
 docker run --rm python:3.11-alpine python -c "import secrets; u='minio-'+secrets.token_hex(8); p=secrets.token_urlsafe(32); print('DB_PASSWORD='+secrets.token_hex(32)); print('MINIO_ROOT_USER='+u); print('MINIO_ROOT_PASSWORD='+p); print('MINIO_ACCESS_KEY='+u); print('MINIO_SECRET_KEY='+p); print('SECRET_KEY='+secrets.token_hex(32)); print('AI_KEY_ENCRYPTION_KEY='+secrets.token_hex(32)); print('INTERNAL_API_KEY='+secrets.token_hex(16)); print('ANALYTICS_RO_PASSWORD='+secrets.token_hex(32)); print('SUPERSET_SECRET_KEY='+secrets.token_hex(32)); print('SUPERSET_ADMIN_PASSWORD='+secrets.token_urlsafe(32))"
+=======
+docker run --rm python:3.11-alpine python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32)); print('INTERNAL_API_KEY=' + secrets.token_hex(16)); print('AI_KEY_ENCRYPTION_KEY=' + secrets.token_hex(32)); print('ANALYTICS_RO_PASSWORD=' + secrets.token_hex(32)); print('SUPERSET_SECRET_KEY=' + secrets.token_hex(48)); print('SUPERSET_ADMIN_PASSWORD=' + secrets.token_urlsafe(24))"
 ```
 Giữ `DB_PASSWORD` đồng nhất với mật khẩu trong `DATABASE_URL`. `ADMIN_PASSWORD` chỉ cần đặt nếu chạy bước khởi tạo tài khoản quản trị tùy chọn.
 
@@ -132,6 +143,9 @@ docker compose --profile tools run --build --rm migrate
 # sau đó Superset tự đăng ký kết nối PostgreSQL Analytics chỉ đọc.
 docker compose up -d --build
 
+# Khởi động Superset cùng user analytics_ro và ba dashboard BI
+docker compose --profile bi up -d --build superset
+
 # Kiểm tra trạng thái các container
 docker compose ps
 ```
@@ -141,7 +155,8 @@ Compose tự tạo role PostgreSQL `analytics_ro` với quyền `SELECT` trên s
 Các named volume như `pgdata` và `superset_home` được Docker lưu ngoài repository; Docker build cache và log container cũng không được commit lên Git. `docker compose down` giữ dữ liệu, còn `docker compose down -v` xóa các volume và dữ liệu bên trong.
 
 Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi.
-
+=======
+Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi. Superset chờ migration tạo các BI view; hãy chạy migration trước khi bật profile `bi`.
 ### Khởi Tạo Dữ Liệu Ban Đầu (Tùy Chọn)
 
 ```bash
@@ -160,6 +175,7 @@ docker compose exec -e ADMIN_PASSWORD="<MatKhauAdminManh>" api python -m app.cor
 - **Tài liệu Backend API (ReDoc):** `http://localhost:8000/redoc`
 - **Kiểm tra sức khỏe API Gateway:** `http://localhost:8000/health/ready`
 - **MinIO Console:** `http://localhost:9001` *(đăng nhập bằng `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`)*
+- **Apache Superset:** `http://localhost:8088` *(đăng nhập bằng `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD`)*
 
 Trong Superset, database `Analytics` được đăng ký tự động. Tạo dataset từ các bảng fact trong schema `analytics`; view `v_superset_etl_status` hiển thị nhãn `REAL`/`SANDBOX`/`DEMO`, trạng thái batch gần nhất và thời điểm refresh thành công gần nhất. `dim_student` chỉ lưu mã HMAC, không chứa tên hoặc email học viên.
 
@@ -169,6 +185,8 @@ Nếu đã đổi `WEB_HOST_PORT`, `API_HOST_PORT` hoặc `SUPERSET_HOST_PORT`, 
 
 ```bash
 # Theo dõi log của các dịch vụ ứng dụng
+=======
+# Theo dõi log của các dịch vụ ứng dụng và BI
 docker compose logs -f api ai worker web superset analytics-grants
 
 # Dừng toàn bộ container (giữ lại dữ liệu trong volumes)

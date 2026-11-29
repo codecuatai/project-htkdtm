@@ -102,6 +102,8 @@ class DimCourse(Base):
     offer_type: Mapped[str] = mapped_column(String(32), default="INTERNAL", nullable=False)
     approval_status: Mapped[str] = mapped_column(String(32), default="approved", nullable=False)
     source_name: Mapped[str] = mapped_column(String(64), default="SmartEdu", nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), default="DEMO", nullable=False)
+    description_present: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     provider: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     level: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     language: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
@@ -133,6 +135,39 @@ class DimCategory(Base):
     )
     category_level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
+class DimSkill(Base):
+    """Grain: 1 skill chuẩn hóa dùng cho độ phủ kỹ năng của khóa học."""
+
+    __tablename__ = "dim_skill"
+    __table_args__ = (
+        {"schema": "analytics"},
+    )
+
+    skill_key: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
+    skill_natural_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    skill_name: Mapped[str] = mapped_column(String(128), nullable=False)
+
+
+class BridgeCourseSkill(Base):
+    """Grain: 1 cặp khóa học-kỹ năng; inferred skills require explicit review."""
+
+    __tablename__ = "bridge_course_skill"
+    __table_args__ = (
+        CheckConstraint(
+            "source_kind IN ('DIRECT', 'INFERRED', 'REVIEWED')",
+            name="ck_bridge_course_skill_source",
+        ),
+        {"schema": "analytics"},
+    )
+
+    course_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_course.course_key", ondelete="CASCADE"), primary_key=True
+    )
+    skill_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_skill.skill_key", ondelete="CASCADE"), primary_key=True
+    )
+    source_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 class DimModel(Base):
     """Grain: 1 phiên bản mô hình AI gợi ý."""
@@ -340,6 +375,9 @@ class FactRecommendationEvent(Base):
         Index("idx_fact_rec_model", "model_key"),
         Index("idx_fact_rec_student", "student_key"),
         Index("idx_fact_rec_request", "request_id"),
+
+        CheckConstraint("environment IN ('REAL', 'SANDBOX', 'DEMO')", name="ck_fact_rec_env"),
+dev
         {"schema": "analytics"},
     )
 
@@ -366,6 +404,74 @@ class FactRecommendationEvent(Base):
     impression_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     click_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     enrollment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), default="DEMO", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+
+class FactCourseViewEvent(Base):
+    """Grain: 1 course view event; student_key links only to anonymized DimStudent."""
+
+    __tablename__ = "fact_course_view_event"
+    __table_args__ = (
+        CheckConstraint("environment IN ('REAL', 'SANDBOX', 'DEMO')", name="ck_fact_course_view_env"),
+        Index("idx_fact_course_view_date_course", "date_key", "course_key"),
+        Index("idx_fact_course_view_student_course", "student_key", "course_key"),
+        {"schema": "analytics"},
+    )
+
+    course_view_event_key: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
+    date_key: Mapped[int] = mapped_column(Integer, ForeignKey("analytics.dim_date.date_key"), nullable=False)
+    course_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_course.course_key"), nullable=False
+    )
+    student_key: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_student.student_key"), nullable=True
+    )
+    source_view_event_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), default="DEMO", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+
+class FactModelEvaluation(Base):
+    """Grain: 1 model evaluation run and its optional course/category slice."""
+
+    __tablename__ = "fact_model_evaluation"
+    __table_args__ = (
+        CheckConstraint("environment IN ('REAL', 'SANDBOX', 'DEMO')", name="ck_fact_model_evaluation_env"),
+        CheckConstraint(
+            "ndcg_at_5 IS NULL OR (ndcg_at_5 >= 0 AND ndcg_at_5 <= 1)",
+            name="ck_fact_model_evaluation_ndcg",
+        ),
+        CheckConstraint(
+            "(evaluated_profile_count = 0 AND ndcg_at_5 IS NULL) OR "
+            "(evaluated_profile_count > 0 AND ndcg_at_5 IS NOT NULL)",
+            name="ck_fact_model_evaluation_sample",
+        ),
+        Index("idx_fact_model_evaluation_date_model", "date_key", "model_key"),
+        {"schema": "analytics"},
+    )
+
+    model_evaluation_key: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
+    source_evaluation_key: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    date_key: Mapped[int] = mapped_column(Integer, ForeignKey("analytics.dim_date.date_key"), nullable=False)
+    model_key: Mapped[int] = mapped_column(BigInteger, ForeignKey("analytics.dim_model.model_key"), nullable=False)
+    dataset_version_key: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_dataset_version.dataset_version_key"), nullable=True
+    )
+    course_key: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_course.course_key"), nullable=True
+    )
+    category_key: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("analytics.dim_category.category_key"), nullable=True
+    )
+    source_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), default="DEMO", nullable=False)
+    ndcg_at_5: Mapped[Optional[float]] = mapped_column(Numeric(8, 6), nullable=True)
+    evaluated_profile_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
@@ -381,6 +487,7 @@ class EtlBatchLog(Base):
     __tablename__ = "etl_batch_logs"
     __table_args__ = (
         CheckConstraint("status IN ('running', 'success', 'failed')", name="ck_etl_batch_status"),
+        CheckConstraint("environment IN ('REAL', 'SANDBOX', 'DEMO')", name="ck_etl_batch_env"),
         {"schema": "analytics"},
     )
 
@@ -389,6 +496,8 @@ class EtlBatchLog(Base):
     source_name: Mapped[str] = mapped_column(String(64), nullable=False)
     environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
     dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

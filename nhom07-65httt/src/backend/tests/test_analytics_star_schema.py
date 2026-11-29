@@ -7,10 +7,12 @@ from sqlalchemy import (
     select,
     func,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import Base
 from app.models.analytics import (
+    BridgeCourseSkill,
     BridgeCourseCategory,
     DimCategory,
     DimCourse,
@@ -22,6 +24,14 @@ from app.models.analytics import (
     FactCashTransaction,
     FactEnrollment,
     FactLearningDaily,
+    DimSkill,
+    DimStudent,
+    EtlBatchLog,
+    FactCashTransaction,
+    FactCourseViewEvent,
+    FactEnrollment,
+    FactLearningDaily,
+    FactModelEvaluation,
     FactRecommendationEvent,
 )
 
@@ -51,6 +61,14 @@ def analytics_db_session():
             FactEnrollment.__table__,
             FactLearningDaily.__table__,
             FactRecommendationEvent.__table__,
+            DimSkill.__table__,
+            BridgeCourseSkill.__table__,
+            FactCashTransaction.__table__,
+            FactCourseViewEvent.__table__,
+            FactEnrollment.__table__,
+            FactLearningDaily.__table__,
+            FactRecommendationEvent.__table__,
+            FactModelEvaluation.__table__,
             EtlBatchLog.__table__,
         ],
     )
@@ -82,6 +100,14 @@ def test_analytics_tables_created_successfully(analytics_db_session):
         "fact_enrollment",
         "fact_learning_daily",
         "fact_recommendation_event",
+        "dim_skill",
+        "bridge_course_skill",
+        "fact_cash_transaction",
+        "fact_course_view_event",
+        "fact_enrollment",
+        "fact_learning_daily",
+        "fact_recommendation_event",
+        "fact_model_evaluation",
         "etl_batch_logs",
     }
     assert expected_tables.issubset(set(tables))
@@ -452,4 +478,36 @@ def test_fact_recommendation_event_metrics(analytics_db_session):
     assert saved.impression_count == 1
     assert saved.click_count == 1
     assert saved.enrollment_count == 1
+
+def test_bi_sources_are_keyed_and_keep_only_anonymized_view_identity(analytics_db_session):
+    view_columns = {column.name for column in FactCourseViewEvent.__table__.columns}
+    evaluation_columns = {column.name for column in FactModelEvaluation.__table__.columns}
+
+    assert "student_key" in view_columns
+    assert "source_view_event_key" in view_columns
+    assert not {"user_id", "email", "full_name"}.intersection(view_columns)
+    assert {"source_evaluation_key", "ndcg_at_5", "evaluated_profile_count"}.issubset(
+        evaluation_columns
+    )
+    assert "environment" in DimCourse.__table__.columns
+    assert "description_present" in DimCourse.__table__.columns
+    assert "environment" in FactRecommendationEvent.__table__.columns
+    assert "environment" in EtlBatchLog.__table__.columns
+
+
+def test_model_evaluation_requires_a_score_for_nonempty_cohorts(analytics_db_session):
+    session = analytics_db_session
+    invalid = FactModelEvaluation(
+        source_evaluation_key="evaluation-invalid",
+        date_key=20261115,
+        model_key=1,
+        source_name="heldout-v1",
+        ndcg_at_5=0.5,
+        evaluated_profile_count=0,
+    )
+    session.add(invalid)
+
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
 

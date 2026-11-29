@@ -19,4 +19,13 @@ superset set-database-uri \
     --database_name Analytics \
     --uri "$SUPERSET_ANALYTICS_DATABASE_URI"
 
+bundle="$(mktemp /tmp/smartedu-bi.XXXXXX)"
+trap 'rm -f "$bundle"' EXIT
+python /app/build_bi_dashboard_bundle.py "$bundle"
+superset import-dashboards \
+    --path "$bundle" \
+    --username "$SUPERSET_ADMIN_USER"
+rm -f "$bundle"
+trap - EXIT
+
 exec /app/docker/entrypoints/run-server.sh
