@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 import pytest
 from sqlalchemy import (
+    CheckConstraint,
     create_engine,
     event,
     inspect,
@@ -115,6 +116,29 @@ def test_dim_student_contains_no_pii_fields():
     assert "student_hash" in column_names
     assert "privacy_cohort" in column_names
     assert DimStudent.__table__.columns["student_hash"].unique is True
+
+
+def test_dim_course_environment_is_limited_to_supported_sources():
+    constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in DimCourse.__table__.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert constraints["ck_dim_course_environment"] == (
+        "environment IN ('REAL', 'SANDBOX', 'DEMO')"
+    )
+
+
+def test_dim_course_rejects_unknown_environment(analytics_db_session):
+    analytics_db_session.add(
+        DimCourse(
+            course_natural_key="course-invalid-environment",
+            title="Invalid environment course",
+            environment="TEST",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        analytics_db_session.flush()
 
 
 # ============================================================================
