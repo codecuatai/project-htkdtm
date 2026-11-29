@@ -8,15 +8,8 @@ Kiem tra:
 5. An danh PII: Hoc vien duoc bam HMAC-SHA256, khong lo danh tinh.
 """
 
-from datetime import date, datetime, timezone
-import sys
-from pathlib import Path
+from datetime import datetime, timezone
 import pytest
-
-# Ensure nhom07-65httt root is on sys.path so analytics can be imported
-nhom_root = Path(__file__).resolve().parents[3]
-if str(nhom_root) not in sys.path:
-    sys.path.insert(0, str(nhom_root))
 
 from sqlalchemy import (
     create_engine,
