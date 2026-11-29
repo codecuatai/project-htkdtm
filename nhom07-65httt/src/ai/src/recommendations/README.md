@@ -213,7 +213,12 @@ least 250 courses (approximately 300); M1 course embeddings are precomputed
 before timing. It also reports M2 ablations with `G` and `L` removed. Ablation
 weights are renormalized across the remaining components.
 
-The JSON input contract is intentionally explicit:
+The JSON input contract is intentionally explicit. At least 300 labeled pairs
+are required across the supplied dev/test set by default, and the held-out test
+split must contain at least one labeled pair (`--min-test-labeled-pairs`,
+default `1`). Increase the test minimum when the reviewed labeling plan requires
+a larger test sample; do not lower the total minimum for a report presented as
+the planned 300-pair experiment.
 
 - The course catalog is an array, or an object containing a `courses` array.
   Every course must provide `approval_status` and

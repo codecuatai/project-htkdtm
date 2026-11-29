@@ -165,3 +165,44 @@ def test_runner_rejects_learners_shared_across_splits(tmp_path):
             dataset_version_id=DATASET_VERSION,
             course_ids={"course-a", "course-b", "course-c"},
         )
+
+
+def test_runner_rejects_empty_held_out_test_labels(tmp_path):
+    courses_path = tmp_path / "courses.json"
+    ground_truth_path = tmp_path / "ground-truth.json"
+    courses_path.write_text(
+        json.dumps(
+            [
+                _course("course-a", "python", "BEGINNER"),
+                _course("course-b", "sql", "INTERMEDIATE"),
+                _course("course-c", "analytics", "ALL_LEVELS"),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    test_learner = _learner("test-learner", "test", "sql")
+    test_learner["relevance"] = {}
+    ground_truth_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "split_strategy": "group_by_learner",
+                "dataset_version_id": DATASET_VERSION,
+                "profiles": [
+                    _learner("dev-learner", "dev", "python"),
+                    test_learner,
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="test ground truth has 0 labeled pairs"):
+        run_evaluation(
+            courses_path=courses_path,
+            ground_truth_path=ground_truth_path,
+            output_dir=tmp_path / "out",
+            dataset_version_id=DATASET_VERSION,
+            min_course_count=3,
+            min_labeled_pairs=0,
+        )

@@ -557,6 +557,7 @@ def run_evaluation(
     measured_runs: int = 100,
     min_course_count: int = 250,
     min_labeled_pairs: int = 300,
+    min_test_labeled_pairs: int = 1,
     tune_m2_on_dev: bool = False,
     semantic_ranker: M1SemanticRanker | None = None,
 ) -> dict[str, Any]:
@@ -567,7 +568,11 @@ def run_evaluation(
         raise ValueError("at least one warmup call is required")
     if measured_runs < 100:
         raise ValueError("at least 100 measured calls are required for P95")
-    if min_course_count < 1 or min_labeled_pairs < 0:
+    if (
+        min_course_count < 1
+        or min_labeled_pairs < 0
+        or min_test_labeled_pairs < 0
+    ):
         raise ValueError("minimum input counts are invalid")
     if not dataset_version_id.strip():
         raise ValueError("dataset_version_id must not be empty")
@@ -589,6 +594,12 @@ def run_evaluation(
     test_labeled_pair_count = sum(
         len(profile.relevance_by_course) for profile in test_profiles
     )
+    if test_labeled_pair_count < min_test_labeled_pairs:
+        raise ValueError(
+            f"test ground truth has {test_labeled_pair_count} labeled pairs; "
+            f"at least {min_test_labeled_pairs} are required for a held-out "
+            "ranking evaluation"
+        )
     if labeled_pair_count < min_labeled_pairs:
         raise ValueError(
             f"ground truth has {labeled_pair_count} labeled pairs; "
@@ -1053,6 +1064,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--min-courses", type=int, default=250)
     parser.add_argument("--min-labeled-pairs", type=int, default=300)
+    parser.add_argument("--min-test-labeled-pairs", type=int, default=1)
     parser.add_argument("--warmup-runs", type=int, default=10)
     parser.add_argument("--measured-runs", type=int, default=100)
     parser.add_argument("--tune-m2-on-dev", action="store_true")
@@ -1069,6 +1081,7 @@ def main() -> None:
         dataset_version_id=args.dataset_version,
         min_course_count=args.min_courses,
         min_labeled_pairs=args.min_labeled_pairs,
+        min_test_labeled_pairs=args.min_test_labeled_pairs,
         warmup_runs=args.warmup_runs,
         measured_runs=args.measured_runs,
         tune_m2_on_dev=args.tune_m2_on_dev,
