@@ -57,6 +57,15 @@ class M2Weights:
 DEFAULT_M2_WEIGHTS = M2Weights()
 
 
+def m2_ablation_weights() -> Mapping[str, M2Weights]:
+    """Return fixed, non-tuned ablations with retained weights renormalized."""
+    return {
+        "full": DEFAULT_M2_WEIGHTS,
+        "without_G": M2Weights(semantic=0.50 / 0.65, skill_coverage=0.0, level_fit=0.15 / 0.65),
+        "without_L": M2Weights(semantic=0.50 / 0.85, skill_coverage=0.35 / 0.85, level_fit=0.0),
+    }
+
+
 @dataclass(frozen=True)
 class WeightedTargetSkill:
     skill_id: str

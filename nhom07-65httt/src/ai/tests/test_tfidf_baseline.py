@@ -219,3 +219,36 @@ def test_evaluator_exports_top_k_for_every_profile_and_reproducibility_metadata(
 
     assert output_path.read_bytes() == original_output
     assert metadata_path.read_bytes() == original_metadata
+
+
+def test_evaluator_reads_published_jsonl_course_release(tmp_path):
+    courses_path = tmp_path / "courses.jsonl"
+    profiles_path = tmp_path / "profiles.json"
+    output_path = tmp_path / "m0.csv"
+    courses_path.write_text(
+        '{"course_id":"python","title":"Python phân tích dữ liệu",'
+        '"skills":["python"],"approval_status":"approved",'
+        '"prerequisite_course_ids":[]}\n'
+        '{"course_id":"sql","title":"SQL cho phân tích dữ liệu",'
+        '"skills":["database"],"approval_status":"approved",'
+        '"prerequisite_course_ids":[]}\n',
+        encoding="utf-8",
+    )
+    profiles_path.write_text(
+        json.dumps([{"learner_key": "learner-1", "goals": ["phân tích dữ liệu"]}]),
+        encoding="utf-8",
+    )
+
+    evaluate(
+        courses_path=courses_path,
+        profiles_path=profiles_path,
+        output_path=output_path,
+        dataset_version_id="release-v1",
+        top_k=2,
+    )
+
+    with output_path.open(encoding="utf-8-sig", newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert len(rows) == 2
+    assert rows[0]["learner_key"] == "learner-1"
+    assert [row["rank"] for row in rows] == ["1", "2"]
