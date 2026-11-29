@@ -87,11 +87,6 @@ __all__ = [
     "SocialChatMessage",
     "AiApiKey",
     "AiProviderSetting",
-<<<<<<< Updated upstream
-=======
-    "RecommendationRun",
-    "RecommendationItem",
-    "ModelEvaluation",
     "DimDate",
     "DimStudent",
     "DimCourse",
@@ -104,5 +99,4 @@ __all__ = [
     "FactLearningDaily",
     "FactRecommendationEvent",
     "EtlBatchLog",
->>>>>>> Stashed changes
 ]
