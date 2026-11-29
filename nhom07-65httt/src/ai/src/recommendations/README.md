@@ -115,6 +115,16 @@ nodes, unknown prerequisite data, or cycles. The taxonomy and prerequisite
 mapping must come from an approved, versioned source; the ranker does not invent
 or infer that graph.
 
+M2's default weights and all three component values are recorded in each result;
+price, commission, and popularity do not enter the scored formula. Popularity
+only orders candidates when every candidate has no calculable component. Weight
+tuning accepts only `split_name="dev"`, validates candidate sets and labels,
+and selects by NDCG@K. The `split_name` flag is a guardrail, not proof of data
+provenance: callers must supply a dev-only case file and keep the test split
+sealed until final reporting. No approved taxonomy or relevance set is currently
+in the repository, so code-level support does not imply measured model quality
+or a confirmed roadmap from the taxonomy owner.
+
 ## Fair offline evaluation
 
 Use the same held-out learner profiles, dataset version, and filtered candidate
