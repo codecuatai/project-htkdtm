@@ -39,6 +39,7 @@ class CourseDocument:
     popularity_score: float | None = None
     skill_ids: tuple[str, ...] | None = None
     level: str | None = None
+    prerequisite_skill_ids: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.course_id.strip():

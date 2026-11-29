@@ -475,6 +475,11 @@ def _build_item_trace(
             "direct_skills": list(course.direct_skills),
             "inferred_skills": list(course.inferred_skills),
             "skill_ids": list(course.skill_ids) if course.skill_ids is not None else None,
+            "prerequisite_skill_ids": (
+                list(course.prerequisite_skill_ids)
+                if course.prerequisite_skill_ids is not None
+                else None
+            ),
             "level": course.level,
             "approval_status": candidate.approval_status,
             "offer_type": candidate.offer_type,

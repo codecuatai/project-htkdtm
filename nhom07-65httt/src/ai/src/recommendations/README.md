@@ -10,13 +10,24 @@ the learner `profile`, and hard-filter `constraints`. Set `model` to `M0`,
 those same three values. The response's `model_version` is the concrete
 ranker/version used.
 
-Each course must include its approval status and verified prerequisite course
-IDs. Missing prerequisite data is represented by `null`, not `[]`, and fails
-closed in the shared candidate filter. Optional learner/catalog fields retain
-their missing-field warnings. M0/M1 return a cosine score on `[0,1]`; M2
-returns the combined score on `[0,100]` and its `S`, `G`, and `L` components.
-All responses include `total_score`, source-grounded `reasons`, a roadmap
-field, `model_version`, `dataset_version_id`, and `processing_time_ms`.
+Each course must include `approval_status` and `quality_status`; only
+`approval_status: "approved"` together with
+`quality_status: "approved_candidate"` is eligible. A missing quality status is
+reported in `missing_fields_warning` and fails closed. Missing prerequisite
+course data is represented by `null`, not `[]`, and fails closed in the shared
+candidate filter. Optional learner/catalog fields retain their missing-field
+warnings. Course-level `prerequisite_skill_ids` are preserved on each returned
+item; `skill_prerequisites` separately supplies the graph used to build the M2
+roadmap.
+
+M0/M1 return a cosine score on `[0,1]`; M2 returns the combined score on
+`[0,100]` and its `S`, `G`, and `L` components. All responses include
+`total_score`, source-grounded `reasons`, a roadmap field, `model_version`,
+`dataset_version`, the compatible `dataset_version_id`, and
+`processing_time_ms`. Responses using cold-start,
+popularity fallback, or no eligible candidates have `status: "fallback"` and
+an explicit `fallback_reason`; the fallback pool honors the requested `top_k`
+and never relaxes hard filters.
 
 The semantic encoder is loaded in a background startup warm-up so health
 probes stay responsive. If ranking fails after filtering, the API reports

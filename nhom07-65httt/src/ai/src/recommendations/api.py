@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -126,6 +127,7 @@ class RecommendationCourse(BaseModel):
         default=None, ge=0, allow_inf_nan=False
     )
     popularity_score: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    prerequisite_skill_ids: list[str] | None = Field(default=None, max_length=500)
     prerequisite_course_ids: list[str] | None = Field(default=None, max_length=500)
     provider: str | None = Field(default=None, max_length=255)
     language: str | None = Field(default=None, max_length=32)
@@ -162,7 +164,7 @@ class RecommendationRequest(BaseModel):
             raise ValueError("provide exactly one of student_id or learner_key")
         if (
             self.model_version is not None
-            and self.model != "M2"
+            and "model" in self.model_fields_set
             and self.model_version != self.model
         ):
             raise ValueError("model and model_version selectors must match")
@@ -183,6 +185,7 @@ class RecommendationItem(BaseModel):
     total_score: float | None
     score_scale: Literal["0-1", "0-100"]
     score_components: dict[str, float | None]
+    prerequisite_skill_ids: list[str] | None
     reasons: list[str]
     warnings: list[str]
     explanation: dict[str, object]
@@ -199,6 +202,7 @@ class RecommendationResponse(BaseModel):
     request_id: UUID
     model: ModelName
     model_version: str
+    dataset_version: str
     dataset_version_id: str
     candidate_set_hash: str | None
     top_k: int
@@ -243,6 +247,7 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
             filter_profile,
             prerequisites,
             dataset_version_id=payload.dataset_version_id,
+            fallback_limit=payload.top_k,
         )
     except Exception:
         logger.exception("Recommendation request normalization or filtering failed")
@@ -395,11 +400,14 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
         if roadmap_warning:
             warnings.add(roadmap_warning)
         api_fallback = ranker_fallback_reason is not None
+        if ranker_fallback_reason is not None:
+            warnings.add(ranker_fallback_reason)
         return RecommendationResponse(
-            status="ok",
+            status="fallback" if api_fallback else "ok",
             request_id=payload.request_id,
             model=model,
             model_version=model_version,
+            dataset_version=payload.dataset_version_id,
             dataset_version_id=payload.dataset_version_id,
             candidate_set_hash=filter_result.candidate_set_hash,
             top_k=payload.top_k,
@@ -449,6 +457,7 @@ def _get_m0_baseline(
                 course.popularity_score,
                 course.skill_ids,
                 course.level,
+                course.prerequisite_skill_ids,
             ]
             for course in courses
         ],
@@ -531,13 +540,17 @@ def _normalize_courses(
                 popularity_score=course.popularity_score,
                 skill_ids=skill_ids,
                 level=course.level,
+                prerequisite_skill_ids=(
+                    tuple(course.prerequisite_skill_ids)
+                    if course.prerequisite_skill_ids is not None
+                    else None
+                ),
             )
         )
         approval_status = course.approval_status
-        if (
-            course.quality_status is not None
-            and course.quality_status != "approved_candidate"
-        ):
+        if course.quality_status is None:
+            approval_status = None
+        elif course.quality_status != "approved_candidate":
             approval_status = "rejected"
         candidates.append(
             CourseCandidate(
@@ -651,27 +664,48 @@ def _response_item(
         raise ValueError("ranked course was not found in the supplied catalog")
     course = courses_by_id[course_id]
     score = raw.get("score")
-    if score is not None and not isinstance(score, (int, float)):
+    if score is not None and (
+        isinstance(score, bool)
+        or not isinstance(score, (int, float))
+        or not math.isfinite(score)
+    ):
         raise ValueError("ranker returned an invalid score")
     explanation = raw.get("explanation")
-    explanation_data = explanation if isinstance(explanation, dict) else {}
-    claims = explanation_data.get("claims", [])
-    reasons = [
-        claim["text"]
+    if not isinstance(explanation, dict):
+        raise ValueError("ranker returned an invalid explanation")
+    explanation_data = explanation
+    claims = explanation_data.get("claims")
+    if not isinstance(claims, list) or any(
+        not isinstance(claim, dict) or not isinstance(claim.get("text"), str)
         for claim in claims
-        if isinstance(claim, dict) and isinstance(claim.get("text"), str)
-    ] if isinstance(claims, list) else []
+    ):
+        raise ValueError("ranker returned invalid explanation claims")
+    reasons = [claim["text"] for claim in claims]
     if not reasons:
         reasons = [_ranking_reason(model)]
-    missing = explanation_data.get("missing_fields_to_confirm", [])
-    warnings = (
-        sorted({value for value in missing if isinstance(value, str)})
-        if isinstance(missing, list)
-        else []
-    )
+    missing = explanation_data.get("missing_fields_to_confirm")
+    if not isinstance(missing, list) or any(
+        not isinstance(value, str) for value in missing
+    ):
+        raise ValueError("ranker returned invalid missing-field warnings")
     rank = raw.get("rank")
     if isinstance(rank, bool) or not isinstance(rank, int):
         raise ValueError("ranker returned an invalid rank")
+    score_components = components_by_course.get(course_id)
+    if (
+        not isinstance(score_components, dict)
+        or set(score_components) != {"S", "G", "L"}
+        or any(
+            value is not None
+            and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            )
+            for value in score_components.values()
+        )
+    ):
+        raise ValueError("ranker returned invalid score components")
     return RecommendationItem(
         course_id=course_id,
         title=course.title,
@@ -679,12 +713,14 @@ def _response_item(
         score=float(score) if score is not None else None,
         total_score=float(score) if score is not None else None,
         score_scale=score_scale,
-        score_components=components_by_course.get(
-            course_id,
-            {"S": None, "G": None, "L": None},
+        score_components=score_components,
+        prerequisite_skill_ids=(
+            list(course.prerequisite_skill_ids)
+            if course.prerequisite_skill_ids is not None
+            else None
         ),
         reasons=reasons,
-        warnings=warnings,
+        warnings=sorted(set(missing)),
         explanation=explanation_data,
     )
 
@@ -708,6 +744,11 @@ def _filtered_fallback(
             total_score=None,
             score_scale="0-100" if payload.selected_model == "M2" else "0-1",
             score_components={"S": None, "G": None, "L": None},
+            prerequisite_skill_ids=(
+                list(courses_by_id[candidate.course_id].prerequisite_skill_ids)
+                if courses_by_id[candidate.course_id].prerequisite_skill_ids is not None
+                else None
+            ),
             reasons=["Không thể xếp hạng; chỉ trả về khóa đã qua bộ lọc an toàn."],
             warnings=["recommendation_ranking_failed"],
             explanation={
@@ -725,6 +766,7 @@ def _filtered_fallback(
         request_id=payload.request_id,
         model=payload.selected_model,
         model_version=model_version,
+        dataset_version=payload.dataset_version_id,
         dataset_version_id=payload.dataset_version_id,
         candidate_set_hash=filter_result.candidate_set_hash,
         top_k=payload.top_k,
@@ -752,6 +794,7 @@ def failure_fallback(
         request_id=payload.request_id,
         model=payload.selected_model,
         model_version=default_model_version(payload.selected_model),
+        dataset_version=payload.dataset_version_id,
         dataset_version_id=payload.dataset_version_id,
         candidate_set_hash=None,
         top_k=payload.top_k,

@@ -57,6 +57,7 @@ def _request_body(*, model: str = "M0") -> dict:
                 "quality_status": "approved_candidate",
                 "offer_type": "INTERNAL",
                 "popularity_score": 2,
+                "prerequisite_skill_ids": ["sql-basics"],
                 "prerequisite_course_ids": [],
             },
             {
@@ -83,11 +84,13 @@ def test_rank_endpoint_returns_top_k_score_components_and_versions():
     assert result["status"] == "ok"
     assert result["model"] == "M0"
     assert result["model_version"] == "m0-tfidf-v1"
+    assert result["dataset_version"] == "dataset-api-v1"
     assert result["dataset_version_id"] == "dataset-api-v1"
     assert [item["course_id"] for item in result["items"]] == ["sql-course"]
     assert result["items"][0]["score_components"]["S"] > 0
     assert result["items"][0]["score_components"]["G"] is None
     assert result["items"][0]["score_components"]["L"] is None
+    assert result["items"][0]["prerequisite_skill_ids"] == ["sql-basics"]
     assert result["items"][0]["total_score"] == result["items"][0]["score"]
     assert result["processing_time_ms"] >= 0
 
@@ -208,6 +211,45 @@ def test_ranking_failure_returns_only_candidates_that_passed_hard_filters(
     assert "recommendation_ranking_failed" in result["warnings"]
 
 
+def test_fallback_pool_respects_requested_top_k(monkeypatch):
+    def fail_rank(*args, **kwargs):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr(TfidfBaseline, "rank", fail_rank)
+    body = _request_body()
+    body["top_k"] = 6
+    for index in range(5):
+        body["courses"].append(
+            {
+                "course_id": f"eligible-{index}",
+                "title": f"Eligible course {index}",
+                "approval_status": "approved",
+                "quality_status": "approved_candidate",
+                "offer_type": "INTERNAL",
+                "popularity_score": index + 10,
+                "prerequisite_course_ids": [],
+            }
+        )
+    body["course_prerequisites"] = {
+        course["course_id"]: course.get("prerequisite_course_ids")
+        for course in body["courses"]
+    }
+
+    response = TestClient(app).post(
+        "/recommendations/rank",
+        json=body,
+        headers={"X-Internal-API-Key": "ci-test-internal-key"},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "fallback"
+    assert len(result["items"]) == 6
+    assert "unapproved-course" not in {
+        item["course_id"] for item in result["items"]
+    }
+
+
 def test_quality_status_blocks_unreviewed_course_even_if_approval_says_approved():
     body = _request_body()
     body["courses"][0]["quality_status"] = "needs_review"
@@ -222,6 +264,38 @@ def test_quality_status_blocks_unreviewed_course_even_if_approval_says_approved(
     assert response.json()["items"] == []
     assert response.json()["fallback"] is True
     assert response.json()["fallback_reason"] == "no_eligible_candidates"
+
+
+def test_missing_quality_status_fails_closed_and_reports_missing_field():
+    body = _request_body()
+    del body["courses"][0]["quality_status"]
+
+    response = TestClient(app).post(
+        "/recommendations/rank",
+        json=body,
+        headers={"X-Internal-API-Key": "ci-test-internal-key"},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "fallback"
+    assert result["items"] == []
+    assert result["fallback_reason"] == "no_eligible_candidates"
+    assert "courses.sql-course.quality_status" in result["missing_fields_warning"]
+    assert "no_eligible_candidates" in result["warnings"]
+
+
+def test_conflicting_model_selectors_are_rejected():
+    body = _request_body(model="M0")
+    body["model"] = "M2"
+
+    response = TestClient(app).post(
+        "/recommendations/rank",
+        json=body,
+        headers={"X-Internal-API-Key": "ci-test-internal-key"},
+    )
+
+    assert response.status_code == 422
 
 
 def test_rank_endpoint_requires_internal_api_key():
