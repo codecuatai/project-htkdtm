@@ -99,10 +99,15 @@ class AnalyticsETLEngine:
     def __init__(
         self,
         engine,
-        privacy_salt: str = "smartedu_dw_privacy_salt_2026",
+        privacy_salt: Optional[str] = None,
     ) -> None:
         self.engine = engine
-        self.privacy_salt = privacy_salt.encode("utf-8")
+        configured_salt = privacy_salt or os.getenv("ANALYTICS_PII_HMAC_KEY")
+        if not configured_salt or len(configured_salt.encode("utf-8")) < 32:
+            raise ValueError(
+                "ANALYTICS_PII_HMAC_KEY must be configured with at least 32 bytes"
+            )
+        self.privacy_salt = configured_salt.encode("utf-8")
         self.SessionLocal = sessionmaker(bind=self.engine, expire_on_commit=False)
 
     def anonymize_user_id(self, user_id: Any) -> str:
@@ -337,7 +342,7 @@ class AnalyticsETLEngine:
 
     def sync_dim_students(self, session: Session) -> Tuple[int, int]:
         """Dong bo hoc vien sang DimStudent (An danh hoa PII bang HMAC-SHA256)."""
-        users = session.scalars(select(User)).all()
+        users = session.scalars(select(User).where(User.role == "student")).all()
         inserted, updated = 0, 0
 
         for user in users:

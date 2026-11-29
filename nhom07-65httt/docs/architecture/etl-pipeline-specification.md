@@ -79,6 +79,11 @@ Pipeline ETL (Extract - Transform - Load) chịu trách nhiệm trích xuất d�
 | Bảng Đích | Khóa Tự Nhiên Nguồn (Natural Key) | Quy Tắc UPSERT Idempotent | Xử Lý Khi Bản Ghi Đã Tồn Tại |
 |---|---|---|---|
 | `dim_student` | `student_hash = HMAC_SHA256(user_id)` | Tìm theo `student_hash` | Cập nhật `privacy_cohort`, `updated_at`. |
+
+ETL yêu cầu `ANALYTICS_PII_HMAC_KEY` tối thiểu 32 byte từ secret manager hoặc
+environment được bảo vệ. Không có giá trị mặc định dùng chung; thiếu/short key
+sẽ dừng batch trước khi đọc và băm PII. Pipeline chỉ đồng bộ tài khoản có
+`role='student'` vào `dim_student`.
 | `dim_course` | `course_natural_key = str(course.id)` | Tìm theo `(natural_key, is_current=True)` | Cập nhật giá niêm yết, tiêu đề, trạng thái duyệt. |
 | `dim_category` | `category_natural_key = str(cat.id)` | Tìm theo `category_natural_key` | Cập nhật tên danh mục, slug. |
 | `fact_cash_transaction` | `source_transaction_line_key = "pay_" + payment.id` | Tìm theo `source_transaction_line_key` | Cập nhật `signed_amount_minor`, `transaction_type`, `environment`. Không thêm dòng mới. |

@@ -90,7 +90,9 @@ def etl_test_env():
         ],
     )
 
-    etl_engine = AnalyticsETLEngine(engine, privacy_salt="test_secret_salt_2026")
+    etl_engine = AnalyticsETLEngine(
+        engine, privacy_salt="test_secret_salt_for_analytics_etl_2026"
+    )
 
     # Seed du lieu mau vao OLTP
     with Session(engine) as session:
@@ -219,6 +221,12 @@ def etl_test_env():
         session.commit()
 
     return etl_engine, engine
+
+
+def test_etl_requires_configured_pii_hmac_secret():
+    engine = create_engine("sqlite:///:memory:")
+    with pytest.raises(ValueError, match="ANALYTICS_PII_HMAC_KEY"):
+        AnalyticsETLEngine(engine, privacy_salt="short")
 
 
 # ============================================================================
