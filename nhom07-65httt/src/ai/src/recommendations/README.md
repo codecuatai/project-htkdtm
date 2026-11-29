@@ -64,6 +64,18 @@ embeddings before serving requests. Compressed JSON cache files default to
 keys include the dataset version, model revision, and cache schema. A content
 hash rejects a changed catalog under an already-published version.
 
+`M1SemanticRanker.rank()` returns the pinned dataset/model versions, the hash
+and exact IDs of the shared filtered candidate set, Top-K IDs and normalized
+cosine scores. Measure it through `benchmark_latency()` after warming the
+catalog cache. For quality comparison, convert M1 and M0 Top-K outputs into
+`ModelEvaluationRun` and pass both to `compare_model_runs()` with identical
+held-out profiles, relevance labels, dataset version, and per-profile filtered
+candidate IDs. The comparator rejects mismatched candidate sets and reports
+NDCG@K, Precision@K, P50/P95 latency, and profiles with fewer than K results.
+Do not claim quality improvement until approved held-out relevance labels are
+available; mechanics tests with synthetic labels are not evidence of model
+quality.
+
 The caller supplies the same pre-filtered candidate IDs through
 `LearnerProfile.candidate_course_ids`. An empty query uses popularity fallback
 and returns a null semantic score. Tests inject a fake encoder so the lightweight
