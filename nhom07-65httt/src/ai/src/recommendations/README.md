@@ -1,5 +1,19 @@
 # Recommendation rankers
 
+## Evidence-based explanations
+
+`explanation_builder.build_course_explanation()` emits stable reason codes,
+field-level evidence and missing-field warnings from the supplied profile,
+course snapshot and score components. Each evidence value carries a source
+reference; unknown fields stay warnings, and no free-form model text is used.
+Prerequisite completion is reported only when the caller supplies both the
+required prerequisite IDs and the learner's completed IDs and all required
+IDs are present. Price and duration are included only when provided. The AI
+service currently builds this explanation object; durable `RecommendationRuns`
+and `RecommendationItems` storage still requires Backend schemas/migration and
+request-flow integration before the full audit-trail acceptance criterion is
+met.
+
 ## M0 TF-IDF baseline
 
 `TfidfBaseline` fits a fixed word unigram/bigram TF-IDF vectorizer over each
