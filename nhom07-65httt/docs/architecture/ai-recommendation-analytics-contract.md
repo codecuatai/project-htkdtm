@@ -138,6 +138,16 @@ danh thay cho UUID người dùng.
 | `constraints.completed_course_ids` | mảng course ID | Có | Lịch sử hoàn thành dùng để xác minh `CoursePrerequisites`; `null` khi chưa biết, `[]` khi đã xác minh chưa hoàn thành khóa nào. |
 | `top_k` | số nguyên dương | Không | Số kết quả tối đa. |
 | `model` | `M0`, `M1`, hoặc `M2` | Không | Cho phép chọn mô hình để đánh giá/demo. |
+| `model_version` | `M0`, `M1`, hoặc `M2` | Có | Selector tương thích cho client dùng tên trường phiên bản; nếu gửi cả hai selector thì giá trị phải khớp. |
+
+AI service hiện triển khai `POST /recommendations/rank`, xác thực bằng
+`X-Internal-API-Key`. Response có `items` tối đa `top_k`, tổng điểm và thang
+điểm, các thành phần `S/G/L`, lý do, cảnh báo trường thiếu, roadmap,
+`model_version`, `dataset_version` (đồng thời có trường tương thích
+`dataset_version_id`), cùng `processing_time_ms`. `status` là
+`fallback` khi dùng kết quả cold-start/popularity, không có ứng viên hợp lệ,
+hoặc lỗi xếp hạng; fallback chỉ lấy ứng viên đã qua hard filter. Encoder
+embedding được warm-up nền khi service khởi động.
 
 `current_skills` dùng cấu trúc:
 
@@ -194,6 +204,8 @@ kỹ năng.
 | `prerequisite_course_ids` | mảng course ID | Có | Mapping đã chuẩn hóa từ `CoursePrerequisites`; `[]` là đã xác minh không có tiên quyết, `null`/thiếu mapping là chưa biết. |
 | `offer_type` | `INTERNAL` / `EXTERNAL_REFERENCE` | Không | Phân biệt khóa nội bộ và khóa tham khảo ngoài. |
 | `approval_status` | enum trạng thái | Không | Chỉ `approved` được đưa vào tập ứng viên. |
+| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
+
 | `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
 
 ### 3.3. Ý nghĩa đầu vào theo mô hình

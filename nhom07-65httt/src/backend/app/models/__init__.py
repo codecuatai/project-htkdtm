@@ -1,5 +1,23 @@
 from app.models.ai_key import AiApiKey
 from app.models.ai_provider_setting import AiProviderSetting
+from app.models.analytics import (
+    BridgeCourseSkill,
+    BridgeCourseCategory,
+    DimCategory,
+    DimCourse,
+    DimDate,
+    DimDatasetVersion,
+    DimModel,
+    DimSkill,
+    DimStudent,
+    EtlBatchLog,
+    FactCashTransaction,
+    FactCourseViewEvent,
+    FactEnrollment,
+    FactLearningDaily,
+    FactModelEvaluation,
+    FactRecommendationEvent,
+)
 from app.models.announcement import Announcement
 from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
@@ -75,6 +93,22 @@ __all__ = [
     "SocialChatMessage",
     "AiApiKey",
     "AiProviderSetting",
+    "DimDate",
+    "DimStudent",
+    "DimCourse",
+    "DimCategory",
+    "DimModel",
+    "DimSkill",
+    "DimDatasetVersion",
+    "BridgeCourseCategory",
+    "BridgeCourseSkill",
+    "FactCashTransaction",
+    "FactCourseViewEvent",
+    "FactEnrollment",
+    "FactLearningDaily",
+    "FactModelEvaluation",
+    "FactRecommendationEvent",
+    "EtlBatchLog",
     "RecommendationRun",
     "RecommendationItem",
     "ModelEvaluation",

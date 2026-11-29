@@ -49,6 +49,18 @@ from app.models import (  # noqa: F401
     SocialChatMessage,
     SocialChatRoom,
     User,
+    BridgeCourseCategory,
+    DimCategory,
+    DimCourse,
+    DimDate,
+    DimDatasetVersion,
+    DimModel,
+    DimStudent,
+    EtlBatchLog,
+    FactCashTransaction,
+    FactEnrollment,
+    FactLearningDaily,
+    FactRecommendationEvent,
 )
 
 # this is the Alembic Config object, which provides
