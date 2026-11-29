@@ -4,7 +4,6 @@ from src.recommendations.evaluation import (
     ModelEvaluationRun,
     benchmark_latency,
     compare_model_runs,
-    acceptance_summary,
 )
 
 
@@ -102,12 +101,23 @@ def test_latency_benchmark_requires_measured_runs():
         benchmark_latency(lambda: None, measured_runs=0)
 
 
-def test_acceptance_summary_reports_threshold_misses_and_missing_ndcg_baseline():
+def test_comparison_uses_repeated_latency_samples_and_counts_violations():
+    run = ModelEvaluationRun(
+        model_name="M0",
+        model_version="M0-v1",
+        dataset_version_id=VERSION_ID,
+        filtered_candidate_ids={"learner-1": ("course-a", "course-b")},
+        ranked_course_ids={"learner-1": ("course-a",)},
+        latency_ms_by_profile={"learner-1": 999.0},
+        latency_samples_ms=(10.0, 20.0, 30.0, 40.0, 50.0),
+        prerequisite_violations_by_profile={"learner-1": 2},
+    )
+
     metrics = compare_model_runs(
         relevance_by_profile={"learner-1": {"course-a": 1}},
-        runs=[model_run("M0", ("course-a",), latency_ms=3200)],
-    )
-    summary = acceptance_summary(metrics, target_precision_at_5=0.1)
-    assert summary["M0"]["meets_precision_target"] is True
-    assert summary["M0"]["meets_latency_target"] is False
-    assert summary["M0"]["ndcg_lift_vs_baseline"] == 0
+        runs=(run,),
+    )["M0"]
+
+    assert metrics.p50_latency_ms == 30.0
+    assert metrics.p95_latency_ms == 50.0
+    assert metrics.prerequisite_violations == 2

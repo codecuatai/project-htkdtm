@@ -19,6 +19,8 @@ import {
   Sparkles,
   ChevronRight,
   FileCheck2,
+  ClipboardCheck,
+  ShoppingCart,
 } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { Avatar } from '../ui/Avatar'
@@ -35,9 +37,13 @@ interface NavItem {
 
 const mainNavItems: NavItem[] = [
   { id: 'dashboard', label: 'Bảng điều khiển', icon: Home, path: '/app/student/dashboard' },
+  { id: 'intake-test', label: 'Kiểm tra đầu vào', icon: ClipboardCheck, path: '/app/student/intake-test', badge: 'Đầu vào', badgeVariant: 'success' },
+  { id: 'recommendations', label: 'Gợi ý khóa học AI', icon: Sparkles, path: '/app/student/recommendations', badge: 'AI', badgeVariant: 'purple' },
+  { id: 'roadmap', label: 'Lộ trình kỹ năng', icon: GraduationCap, path: '/app/student/roadmap', badge: 'Roadmap', badgeVariant: 'primary' },
   { id: 'courses', label: 'Khóa học của tôi', icon: BookOpen, path: '/app/student/courses' },
   { id: 'browse', label: 'Khám phá khóa học', icon: Compass, path: '/app/student/browse' },
   { id: 'wishlist', label: 'Đã lưu yêu thích', icon: Heart, path: '/app/student/wishlist' },
+  { id: 'cart', label: 'Giỏ hàng', icon: ShoppingCart, path: '/app/student/cart' },
   { id: 'friends-chat', label: 'Trò chuyện bạn bè', icon: MessagesSquare, path: '/app/student/friends-chat' },
 ]
 

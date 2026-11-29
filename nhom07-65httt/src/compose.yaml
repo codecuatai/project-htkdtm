@@ -33,6 +33,58 @@ services:
       timeout: 3s
       retries: 10
 
+  analytics-grants:
+    image: postgres:14-alpine
+    profiles: [bi]
+    restart: "no"
+    entrypoint: ["sh", "/scripts/analytics_grants.sh"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${DB_NAME:-learning_hub}
+      PGUSER: ${DB_USER:-learning_hub}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-learning_hub}
+      POSTGRES_USER: ${DB_USER:-learning_hub}
+      ANALYTICS_RO_PASSWORD: ${ANALYTICS_RO_PASSWORD:?Set ANALYTICS_RO_PASSWORD in .env}
+    volumes:
+      - ./superset/analytics_grants.sh:/scripts/analytics_grants.sh:ro
+      - ./superset/analytics_readonly.sql:/scripts/analytics_readonly.sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  superset:
+    image: learning-hub-superset:local
+    profiles: [bi]
+    build:
+      context: ./superset
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${SUPERSET_HOST_PORT:-8088}:8088"
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?Set SUPERSET_SECRET_KEY in .env}
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.local}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in .env}
+      ANALYTICS_RO_PASSWORD: ${ANALYTICS_RO_PASSWORD:?Set ANALYTICS_RO_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-learning_hub}
+    volumes:
+      - superset_home:/app/superset_home
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics-grants:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 60s
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -218,3 +270,4 @@ volumes:
   redis_data:
   qdrant_storage:
   minio_data:
+  superset_home:

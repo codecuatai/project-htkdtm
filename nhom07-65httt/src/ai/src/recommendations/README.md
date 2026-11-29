@@ -1,87 +1,145 @@
 # Recommendation rankers
 
-## Internal rank API
+## Online ranking API
 
-`POST /recommendations/rank` accepts `model_version` (`M0`, `M1`, or `M2`),
-dataset version, catalog snapshot, learner profile, eligibility constraints,
-course prerequisite map, and optional skill graph. It uses the shared hard
-filter before ranking and returns ranked course IDs, score/components,
-evidence-backed explanation, missing-field warnings, roadmap, resolved model
-version, dataset version, candidate-set hash, fallback reason, and request
-latency. Send the service's `X-Internal-API-Key`; catalog and learner data must
-be prepared and authorized by Backend. Ranker exceptions are logged and return
-a popularity fallback over only the eligible candidate pool.
+The AI service exposes `POST /recommendations/rank`, protected by
+`X-Internal-API-Key`. Send a fixed `dataset_version_id`, a `request_id`, exactly
+one of `student_id` or pseudonymous `learner_key`, a versioned course snapshot,
+the learner `profile`, and hard-filter `constraints`. Set `model` to `M0`,
+`M1`, or `M2`; clients using `model_version` as the selector may send one of
+those same three values. The response's `model_version` is the concrete
+ranker/version used.
 
-The M1 encoder stays lazy and is constructed on first semantic request so AI
-service startup and health probes do not block on model download. Prewarm M1
-with `precompute_catalog()` when publishing the dataset snapshot; the endpoint
-reuses its process-local ranker and versioned disk cache. This endpoint currently
-does not persist `RecommendationRuns`/`RecommendationItems`; durable audit
-storage remains a Backend integration requirement.
+Each course must include `approval_status` and `quality_status`; only
+`approval_status: "approved"` together with
+`quality_status: "approved_candidate"` is eligible. A missing quality status is
+reported in `missing_fields_warning` and fails closed. Missing prerequisite
+course data is represented by `null`, not `[]`, and fails closed in the shared
+candidate filter. Optional learner/catalog fields retain their missing-field
+warnings. Course-level `prerequisite_skill_ids` are preserved on each returned
+item; `skill_prerequisites` separately supplies the graph used to build the M2
+roadmap.
 
-## Evidence-based explanations
+M0/M1 return a cosine score on `[0,1]`; M2 returns the combined score on
+`[0,100]` and its `S`, `G`, and `L` components. All responses include
+`total_score`, source-grounded `reasons`, a roadmap field, `model_version`,
+`dataset_version`, the compatible `dataset_version_id`, and
+`processing_time_ms`. Responses using cold-start,
+popularity fallback, or no eligible candidates have `status: "fallback"` and
+an explicit `fallback_reason`; the fallback pool honors the requested `top_k`
+and never relaxes hard filters.
 
-`explanation_builder.build_course_explanation()` emits stable reason codes,
-field-level evidence and missing-field warnings from the supplied profile,
-course snapshot and score components. Each evidence value carries a source
-reference; unknown fields stay warnings, and no free-form model text is used.
-Prerequisite completion is reported only when the caller supplies both the
-required prerequisite IDs and the learner's completed IDs and all required
-IDs are present. Price and duration are included only when provided. The AI
-service currently builds this explanation object; durable `RecommendationRuns`
-and `RecommendationItems` storage still requires Backend schemas/migration and
-request-flow integration before the full audit-trail acceptance criterion is
-met.
+The semantic encoder is loaded in a background startup warm-up so health
+probes stay responsive. If ranking fails after filtering, the API reports
+`status: "fallback"` and returns only popularity-ordered candidates already
+approved by the shared hard filter, with null scores and an explicit warning.
+If the filter cannot be verified, it returns an empty fail-closed fallback.
 
-## M0 TF-IDF baseline
+Example request:
 
-`TfidfBaseline` fits a fixed word unigram/bigram TF-IDF vectorizer over each
-course's title, description, skills, and skill provenance fields. The learner
-query combines goals, current skills, and optional target text. Unicode text
-and the shared scikit-learn tokenizer handle Vietnamese and English terms; this
-is lexical matching, not Vietnamese morphological segmentation. The fitted
-catalog is sorted by stable course ID and cosine ties break by course ID.
-Cold-start and zero-match queries use deterministic popularity fallback, then
-course ID; the score scale is cosine `[0,1]` and fallback rows carry score 0
-with an explicit fallback reason.
-
-`evaluate_tfidf.py` evaluates every profile and writes Top-K CSV plus a JSON
-manifest with input SHA-256 hashes, dataset/model version, Python/scikit-learn
-versions, vectorizer configuration, per-profile candidate-set hashes, and
-output hash. It accepts JSON arrays for test fixtures and JSONL (`.jsonl` or
-`.ndjson`) course catalogs as emitted by the dataset release pipeline:
-
-```bash
-python -m src.recommendations.evaluate_tfidf \
-  --courses data/releases/<version>/courses.jsonl \
-  --profiles data/evaluation/profiles.json \
-  --output reports/m0-topk.csv \
-  --dataset-version <version> --top-k 5
+```json
+{
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "student_id": "00000000-0000-4000-8000-000000000002",
+  "dataset_version_id": "dataset-2026-11-01",
+  "model": "M2",
+  "top_k": 5,
+  "profile": {
+    "goals": [{"goal_id": "data-analyst", "label": "Data analyst"}],
+    "current_skills": [],
+    "target_level": "INTERMEDIATE"
+  },
+  "constraints": {
+    "allowed_offer_types": ["INTERNAL"],
+    "exclude_enrolled_or_completed": true,
+    "purchased_course_ids": [],
+    "enrolled_course_ids": [],
+    "completed_course_ids": [],
+    "exclude_course_ids": []
+  },
+  "courses": [{
+    "course_id": "course-sql",
+    "title": "SQL for Analysts",
+    "description": "Query and analyze relational data.",
+    "direct_skills": [{"skill_id": "sql", "label": "SQL"}],
+    "inferred_skills": [],
+    "skill_ids": ["sql"],
+    "level": "INTERMEDIATE",
+    "quality_status": "approved_candidate",
+    "approval_status": "approved",
+    "offer_type": "INTERNAL",
+    "prerequisite_course_ids": []
+  }],
+  "target_skills": [{"skill_id": "sql", "label": "SQL", "weight": 1}],
+  "skill_prerequisites": {"sql": []}
+}
 ```
 
-Use the same profile file, immutable dataset version, and filtered candidate
-IDs when running M1/M2. Run `compare_model_runs()` on these outputs and the
-same relevance labels for scientific comparison. The manifest makes a run
-auditable; exact reproduction still requires the recorded Python and library
-versions and identical input bytes.
+## Shared candidate filter
 
-## Shared candidate set
+Build one `CandidateFilterResult` from the full catalog and learner constraints,
+then pass that exact result to each ranker using `candidate_filter_result`.
+M0, M1, and M2 use its ordered eligible IDs and cannot add candidates outside
+that result. M1 and M2 verify the filter's dataset version; M0's offline
+evaluator creates the result for its requested version. The result carries the
+candidate hash. M0's evaluator also records warnings and rejection reasons.
 
-`candidate_filter.filter_candidates()` applies approved-course, offer,
-purchase/enrollment/completion, budget, weekly workload, and prerequisite
-constraints once. Its result's `profile_for()` pins
-`LearnerProfile.candidate_course_ids`; pass that same profile to M0, M1, and
-M2. `null` candidate IDs means use the full supplied catalog only for callers
-that deliberately bypass eligibility filtering; production recommendation
-requests must use the filter result. An empty list means no eligible courses.
-Unknown prerequisite data fails closed, and fallback ranking never relaxes a
-hard constraint. Missing optional profile fields are returned in
-`missing_fields_warning`.
+`filter_candidates()` enforces approved status, allowed offer types, exclusions
+for already-purchased/already-studied courses, budget/currency, required weekly
+hours, and `CoursePrerequisites`. The prerequisite mapping is
+`course_id -> prerequisite_course_ids`: an empty list means verified no
+prerequisites, while a missing mapping or `null` is unknown and fails closed.
+Courses with unmet prerequisites, or known prerequisites but missing completion
+history, are excluded. This is the safety exception to fail-open handling of
+missing optional learner fields.
+
+If a learner omits an optional filter field, that individual filter is skipped
+and its field path appears in `missing_fields_warning`. If a learner supplies a
+budget or weekly-hours limit but a course lacks the corresponding price/currency
+or `required_hours_per_week`, that course is excluded and flagged; an unknown
+value is never treated as affordable or within the time budget. Unknown
+approval status is also excluded.
+
+Cold-start fallback and the `fallback_candidates` pool are created only from
+eligible courses, sorted by popularity descending and then `course_id`.
+`no_eligible_candidates` returns an empty result; fallback never relaxes a hard
+filter.
+
+`LearnerProfile.candidate_course_ids` may further narrow the shared filtered
+set; it cannot reintroduce a rejected course. Without a `CandidateFilterResult`,
+the rankers retain their low-level behavior and treat supplied candidate IDs as
+already filtered. Production callers should always provide the shared result.
 
 The current ranker input deliberately excludes price and commission. They are
 not ranking features and cannot increase an M2 score. Popularity is used only
 when no usable M2 component exists for any candidate; it is not part of the M2
 formula.
+
+## Source-grounded explanations and durable traces
+
+`explanation_builder.py` converts M0/M1/M2 outputs into a deterministic trace.
+Use `ranked_items_from_m0()`, `ranked_items_from_m1()`, or
+`ranked_items_from_m2()` to preserve each ranker's exact rank, score scale,
+ranking method, and score components. Then call `build_recommendation_trace()`
+with that result and the exact `CandidateFilterResult` used for ranking.
+
+The filter result captures immutable copies of the learner constraints and
+course prerequisites, preventing a later profile or prerequisite lookup from
+changing the explanation. Skill-gap claims require target-skill IDs, learner
+skill IDs, and course skill IDs; level claims require both levels; prerequisite
+claims require verified prerequisite and completion data. Price and time claims
+include their source values and only report budget/time fit when both sides are
+known. Missing source paths are returned as `missing_fields_to_confirm`.
+Explanations are templates from structured data, not generated by an LLM.
+
+The trace includes the model/data versions, model configuration, candidate
+filter decisions/hash, profile input snapshot, ranked score details, and a
+course snapshot per returned item. The online `POST /recommendations/rank`
+endpoint uses this evidence to build its response but does not persist or
+forward the complete trace. The backend persistence endpoint remains available
+at `POST /api/v1/recommendations/runs` with `X-Internal-API-Key`. The backend stores it transactionally in
+`RecommendationRuns` and `RecommendationItems`; repeated identical request IDs
+are idempotent and changed evidence under an existing request ID is rejected.
 
 ## M1 semantic embedding
 
@@ -97,22 +155,11 @@ embeddings before serving requests. Compressed JSON cache files default to
 keys include the dataset version, model revision, and cache schema. A content
 hash rejects a changed catalog under an already-published version.
 
-`M1SemanticRanker.rank()` returns the pinned dataset/model versions, the hash
-and exact IDs of the shared filtered candidate set, Top-K IDs and normalized
-cosine scores. Measure it through `benchmark_latency()` after warming the
-catalog cache. For quality comparison, convert M1 and M0 Top-K outputs into
-`ModelEvaluationRun` and pass both to `compare_model_runs()` with identical
-held-out profiles, relevance labels, dataset version, and per-profile filtered
-candidate IDs. The comparator rejects mismatched candidate sets and reports
-NDCG@K, Precision@K, P50/P95 latency, and profiles with fewer than K results.
-Do not claim quality improvement until approved held-out relevance labels are
-available; mechanics tests with synthetic labels are not evidence of model
-quality.
-
-The caller supplies the same pre-filtered candidate IDs through
-`LearnerProfile.candidate_course_ids`. An empty query uses popularity fallback
-and returns a null semantic score. Tests inject a fake encoder so the lightweight
-test environment does not need the large model dependencies.
+The ranker receives the shared `CandidateFilterResult` and an optional narrower
+`LearnerProfile.candidate_course_ids`. An empty query uses only the filtered
+popularity fallback and returns a null semantic score. Tests inject a fake
+encoder so the lightweight test environment does not need the large model
+dependencies.
 
 ## M2 hybrid and prerequisite roadmap
 
@@ -148,34 +195,58 @@ nodes, unknown prerequisite data, or cycles. The taxonomy and prerequisite
 mapping must come from an approved, versioned source; the ranker does not invent
 or infer that graph.
 
-`m2_ablation_weights()` provides the full model, without-`G`, and without-`L`
-configurations with remaining weights normalized. Evaluate these on the same
-dev/test profiles and candidate sets; use dev only for choosing weights.
-
-M2's default weights and all three component values are recorded in each result;
-price, commission, and popularity do not enter the scored formula. Popularity
-only orders candidates when every candidate has no calculable component. Weight
-tuning accepts only `split_name="dev"`, validates candidate sets and labels,
-and selects by NDCG@K. The `split_name` flag is a guardrail, not proof of data
-provenance: callers must supply a dev-only case file and keep the test split
-sealed until final reporting. No approved taxonomy or relevance set is currently
-in the repository, so code-level support does not imply measured model quality
-or a confirmed roadmap from the taxonomy owner.
-
 ## Fair offline evaluation
 
-Use the same held-out learner profiles, dataset version, and filtered candidate
-IDs for M0, M1, and M2. `compare_model_runs()` rejects runs with different
-candidate sets or dataset versions, duplicate results, or results outside the
-shared candidate set. It reports macro `NDCG@K`, `Precision@K`, profiles
-returning fewer than K items, and P50/P95 latency. `benchmark_latency()`
-collects end-to-end timings after warmup; precompute the M1 catalog before
-benchmarking and use at least 100 measured calls for a P95 report.
-`acceptance_summary()` reports each model against the proposed Precision@5,
-NDCG lift, and P95 thresholds, including misses and a null lift when M0 has
-zero NDCG. It does not claim success when required ground-truth data is absent.
+`run_model_evaluation.py` runs the M0/M1/M2 comparison on exactly the `test`
+learners, computes macro `NDCG@5`, `Precision@5`, prerequisite violations, and
+profiles with fewer than five results, then benchmarks each model after
+warmup. The benchmark requires at least 100 measured calls and a catalog of at
+least 250 courses (approximately 300); M1 course embeddings are precomputed
+before timing. It also reports M2 ablations with `G` and `L` removed. Ablation
+weights are renormalized across the remaining components.
 
-The repository includes M0 and the shared metric comparator, but no approved
-held-out relevance labels or production prerequisite taxonomy. Therefore no
-real M0/M1/M2 quality comparison or group consensus is claimed until those
-inputs are supplied and evaluated on the same splits.
+The JSON input contract is intentionally explicit:
+
+- The course catalog is an array, or an object containing a `courses` array.
+  Every course must provide `approval_status` and
+  `prerequisite_course_ids`; course skill IDs and level must use the approved
+  taxonomy and may be `null`.
+- The ground-truth object uses `schema_version: 1`,
+  `split_strategy: "group_by_learner"`, and `profiles`. Each learner appears
+  exactly once, with `split` set to `dev` or `test`; each profile includes a
+  `relevance` object mapping judged course IDs to integer grades `0`, `1`, or
+  `2`. M2 data (`target_skills`, `current_skill_ids`, and
+  `skill_prerequisites`) is explicit and is never inferred from free text.
+- Unjudged pairs are treated as non-relevant for ranking metrics. The report
+  records judgment coverage and the number of positive labels removed by hard
+  filters so sparse judgments are visible.
+
+Example (paths and versions must identify approved, immutable inputs):
+
+```powershell
+python -m src.recommendations.run_model_evaluation `
+  --courses path\to\approved-courses.json `
+  --ground-truth path\to\mai-ground-truth.json `
+  --dataset-version DATASET_VERSION_ID `
+  --output-dir reports\recommendations `
+  --tune-m2-on-dev
+```
+
+The optional tuning flag uses only `dev` labels; final metrics and ablations use
+only `test`. Without it, the prescribed `0.50/0.35/0.15` weights are retained.
+The runner writes JSON and Markdown reports. P95 measures the in-process shared
+hard-filter plus rank call; it does not include HTTP/database time. The online
+`POST /recommendations/rank` endpoint is available separately and is not part of
+this offline benchmark. To persist the same batch to
+`ModelEvaluations`, set `AI_EVALUATION_API_URL` to
+`/api/v1/recommendations/evaluations` and `AI_INTERNAL_API_KEY` to the backend's
+internal key. The endpoint stores one row per model/ablation, with versions,
+metrics, threshold outcomes, latency samples, data hashes, and run metadata.
+Apply the backend Alembic migration before posting results.
+
+No experiment outcome is asserted without the reviewed Ground Truth. The
+repository's current internal demo catalog has only five courses, marked
+`needs_review`, and no Mai ground-truth labels; the runner correctly refuses it
+as evidence for the requested benchmark. Real target status therefore remains
+unmeasured until the approved ~300-course catalog and learner-disjoint labels
+are supplied.
