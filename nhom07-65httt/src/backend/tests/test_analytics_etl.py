@@ -269,6 +269,7 @@ def test_etl_batch_execution_and_financial_reconciliation(etl_test_env):
         )
         assert log is not None
         assert log.status == "success"
+        assert log.environment == "SANDBOX"
         assert log.finished_at is not None
         assert log.error_summary is None
 
@@ -328,6 +329,7 @@ def test_reusing_batch_id_updates_log_without_duplicate_facts(etl_test_env):
         ).all()
         assert len(logs) == 1
         assert logs[0].status == "success"
+        assert logs[0].environment == "SANDBOX"
         assert logs[0].rows_read > 0
         assert logs[0].finished_at is not None
         assert session.scalar(select(func.count(FactCashTransaction.cash_transaction_key))) == 2

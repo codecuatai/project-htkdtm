@@ -287,6 +287,7 @@ CREATE TABLE IF NOT EXISTS analytics.etl_batch_logs (
     batch_id BIGSERIAL PRIMARY KEY,
     batch_uuid VARCHAR(64) NOT NULL UNIQUE,
     source_name VARCHAR(64) NOT NULL,                          -- 'OLTP_PostgreSQL', 'Crawl_Dataset'...
+    environment VARCHAR(16) NOT NULL DEFAULT 'SANDBOX',
     dataset_version VARCHAR(128) NULL,
     started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     finished_at TIMESTAMPTZ NULL,
@@ -298,6 +299,41 @@ CREATE TABLE IF NOT EXISTS analytics.etl_batch_logs (
     error_summary TEXT NULL,
     CONSTRAINT ck_etl_batch_status CHECK (status IN ('running', 'success', 'failed'))
 );
+
+CREATE OR REPLACE VIEW analytics.v_superset_etl_status AS
+SELECT
+    environments.source_label,
+    latest.batch_uuid AS latest_batch_id,
+    latest.status AS latest_batch_status,
+    latest.started_at AS latest_batch_started_at,
+    latest.finished_at AS latest_batch_finished_at,
+    successful.finished_at AS last_successful_refresh_at,
+    latest.rows_read,
+    latest.rows_inserted,
+    latest.rows_updated,
+    latest.rows_rejected
+FROM (VALUES ('REAL'), ('SANDBOX'), ('DEMO')) AS environments(source_label)
+LEFT JOIN LATERAL (
+    SELECT
+        batch_uuid,
+        status,
+        started_at,
+        finished_at,
+        rows_read,
+        rows_inserted,
+        rows_updated,
+        rows_rejected
+    FROM analytics.etl_batch_logs
+    WHERE environment = environments.source_label
+    ORDER BY started_at DESC, batch_id DESC
+    LIMIT 1
+) AS latest ON TRUE
+LEFT JOIN LATERAL (
+    SELECT MAX(finished_at) AS finished_at
+    FROM analytics.etl_batch_logs
+    WHERE environment = environments.source_label
+      AND status = 'success'
+) AS successful ON TRUE;
 
 -- ============================================================================
 -- 13. HÀM TẠO DỮ LIỆU DIM_DATE TỰ ĐỘNG

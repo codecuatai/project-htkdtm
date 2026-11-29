@@ -387,6 +387,7 @@ class EtlBatchLog(Base):
     batch_id: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
     batch_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     source_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
     dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False

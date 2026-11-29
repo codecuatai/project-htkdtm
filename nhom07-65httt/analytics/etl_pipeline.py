@@ -860,6 +860,7 @@ class AnalyticsETLEngine:
                 )
                 audit_session.add(log_record)
             log_record.source_name = source_name
+            log_record.environment = environment
             log_record.dataset_version = dataset_version
             log_record.started_at = datetime.now(timezone.utc)
             log_record.finished_at = None
