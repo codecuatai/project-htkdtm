@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.core.database import Base
 from app.models.analytics import (
-    BridgeCourseSkill,
     BridgeCourseCategory,
+    BridgeCourseSkill,
     DimCategory,
     DimCourse,
     DimDate,
@@ -53,13 +53,13 @@ def analytics_db_session():
             DimModel.__table__,
             DimDatasetVersion.__table__,
             BridgeCourseCategory.__table__,
-            DimSkill.__table__,
-            BridgeCourseSkill.__table__,
             FactCashTransaction.__table__,
-            FactCourseViewEvent.__table__,
             FactEnrollment.__table__,
             FactLearningDaily.__table__,
             FactRecommendationEvent.__table__,
+            DimSkill.__table__,
+            BridgeCourseSkill.__table__,
+            FactCourseViewEvent.__table__,
             FactModelEvaluation.__table__,
             EtlBatchLog.__table__,
         ],
@@ -88,13 +88,13 @@ def test_analytics_tables_created_successfully(analytics_db_session):
         "dim_model",
         "dim_dataset_version",
         "bridge_course_category",
-        "dim_skill",
-        "bridge_course_skill",
         "fact_cash_transaction",
-        "fact_course_view_event",
         "fact_enrollment",
         "fact_learning_daily",
         "fact_recommendation_event",
+        "dim_skill",
+        "bridge_course_skill",
+        "fact_course_view_event",
         "fact_model_evaluation",
         "etl_batch_logs",
     }
@@ -489,7 +489,6 @@ def test_fact_recommendation_event_metrics(analytics_db_session):
     assert saved.impression_count == 1
     assert saved.click_count == 1
     assert saved.enrollment_count == 1
-
 
 def test_bi_sources_are_keyed_and_keep_only_anonymized_view_identity(analytics_db_session):
     view_columns = {column.name for column in FactCourseViewEvent.__table__.columns}

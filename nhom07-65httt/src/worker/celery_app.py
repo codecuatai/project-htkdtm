@@ -63,6 +63,20 @@ celery_app.conf.update(
     },
 )
 
+try:
+    analytics_etl_interval = float(os.getenv("ANALYTICS_ETL_INTERVAL_SECONDS", "3600"))
+except ValueError as exc:
+    raise RuntimeError("ANALYTICS_ETL_INTERVAL_SECONDS must be a positive number") from exc
+if analytics_etl_interval <= 0:
+    raise RuntimeError("ANALYTICS_ETL_INTERVAL_SECONDS must be a positive number")
+
+celery_app.conf.beat_schedule = {
+    "analytics-etl-periodic": {
+        "task": "run_analytics_etl_task",
+        "schedule": analytics_etl_interval,
+    }
+}
+
 if BROKER_URL.startswith("rediss://"):
     celery_app.conf.update(broker_use_ssl={"ssl_cert_reqs": ssl.CERT_REQUIRED})
 
