@@ -136,6 +136,16 @@ dùng `learner_key` HMAC giả danh để đối chiếu.
 | `constraints.allowed_offer_types` | mảng không rỗng `INTERNAL`/`EXTERNAL_REFERENCE` | Không | Backend phải truyền rõ chính sách hiển thị. Không dựa vào mặc định `filter_candidates`; phải từ chối request nếu policy chưa được xác định. |
 | `top_k` | số nguyên dương | Không | Số kết quả tối đa. |
 | `model` | `M0`, `M1`, hoặc `M2` | Không | Cho phép chọn mô hình để đánh giá/demo. |
+| `model_version` | `M0`, `M1`, hoặc `M2` | Có | Selector tương thích cho client dùng tên trường phiên bản; nếu gửi cả hai selector thì giá trị phải khớp. |
+
+AI service hiện triển khai `POST /recommendations/rank`, xác thực bằng
+`X-Internal-API-Key`. Response có `items` tối đa `top_k`, tổng điểm và thang
+điểm, các thành phần `S/G/L`, lý do, cảnh báo trường thiếu, roadmap,
+`model_version`, `dataset_version` (đồng thời có trường tương thích
+`dataset_version_id`), cùng `processing_time_ms`. `status` là
+`fallback` khi dùng kết quả cold-start/popularity, không có ứng viên hợp lệ,
+hoặc lỗi xếp hạng; fallback chỉ lấy ứng viên đã qua hard filter. Encoder
+embedding được warm-up nền khi service khởi động.
 
 `current_skills` dùng cấu trúc:
 
@@ -199,7 +209,11 @@ kỹ năng.
 | `prerequisite_skill_ids` | mảng skill ID | Có | Feature riêng cho lộ trình kỹ năng; không thay thế `prerequisite_course_ids` trong hard filter. |
 | `offer_type` | `INTERNAL` / `EXTERNAL_REFERENCE` | Không | Phân biệt khóa nội bộ và khóa tham khảo ngoài. |
 | `approval_status` | enum trạng thái | Không | Chỉ `approved` được đưa vào tập ứng viên. |
+<<<<<<< Updated upstream
 | `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Không | Chỉ `approved_candidate` và snapshot thuộc version `published` được xét tiếp. |
+=======
+| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
+>>>>>>> Stashed changes
 | `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
 | `snapshot_hash` | SHA-256 string | Không | Hash canonical của các feature đã chuẩn hóa, dùng xác minh input/version; không thay thế `dataset_version_id`. |
 
