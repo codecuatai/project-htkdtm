@@ -140,3 +140,69 @@ nhân số liệu; PII không rời khỏi Backend ngoài HMAC.
 
 Biên bản xác nhận phải ghi người, ngày, quyết định và version contract. Hiện
 trạng thái thống nhất: **chờ Tài, Huy và nhóm review**.
+
+## 7. Blueprint PostgreSQL để chuyển thành migration
+
+Đây là quy ước kiểu dữ liệu và khóa ở mức migration blueprint, chưa phải DDL
+đã chạy. Giữ mọi bảng dưới schema `analytics`; migration phải độc lập với các
+bảng OLTP và không cấp quyền ghi cho Superset.
+
+| Bảng | PK / unique key đề nghị | Kiểu dữ liệu và constraint chính |
+|---|---|---|
+| `dim_date` | `date_key integer` PK (`YYYYMMDD`) | `calendar_date date UNIQUE NOT NULL`; thuộc tính năm/quý/tháng/tuần/ngày integer. |
+| `dim_student` | `student_key bigint` PK; `student_hash text UNIQUE NOT NULL` | HMAC pseudonym; không lưu `users.id`, email, tên. Thuộc tính cohort có thể null. |
+| `dim_course` | `course_key bigint` PK; (`course_natural_key`, `effective_from`) UNIQUE | SCD2: `effective_to timestamptz NULL`, `is_current boolean`; offer type check; tiền `numeric(14,2)` + currency `char(3)` nullable theo cặp; khoảng hiệu lực không chồng lấn cùng natural key. |
+| `dim_category`, `dim_skill` | surrogate bigint PK; natural key + taxonomy version UNIQUE | Taxonomy IDs canonical; không join theo tên tự do. |
+| `dim_model` | bigint PK; (`model_name`, `model_version`) UNIQUE | Version và score scale bắt buộc; artifact digest/reference theo chính sách lưu artifact. |
+| `dim_dataset_version` | bigint PK; `dataset_version text UNIQUE NOT NULL` | Schema/pipeline version, release status, counts, `created_at`; digest nullable đến khi pipeline phát hành hash. Không xem `reviewer` là actor approval nếu thiếu audit chuẩn. |
+| `dim_evaluation_set` | bigint PK; (`set_name`, `set_version`, `split`) UNIQUE | Ground-truth digest và sample count; bất biến sau evaluation. |
+| `bridge_course_category` | (`course_key`, `category_key`, `effective_from`) PK | FK dimension; cờ primary; tối đa một primary category mỗi version hiệu lực. |
+| `bridge_course_skill` | (`course_key`, `skill_key`, `provenance`, `effective_from`) PK | `provenance` check `DIRECT/INFERRED`; `confidence numeric(5,4)` nullable trong `[0,1]`; review status riêng. |
+| Fact tables | `bigint` surrogate PK; unique source key/batch key | FK + date keys; amount `numeric(14,2)` signed kèm currency; measure nullable khi nguồn không xác nhận. |
+| `etl_batch_logs` | `batch_id uuid` PK | Source/version/status/timestamps/counts; trạng thái check `RUNNING/SUCCEEDED/FAILED/PARTIAL`; lỗi đã loại PII. |
+
+### 7.1. Khóa nguồn và grain bắt buộc
+
+- Cash: unique (`source_system`, `source_payment_id`, `line_type`); refund chỉ
+  thêm khi có refund ledger và source refund ID thực. Không tạo refund âm từ
+  trạng thái payment hoặc suy từ chênh lệch.
+- Enrollment: unique (`source_system`, `source_enrollment_id`), một dòng cho
+  mỗi enrollment. Snapshot trạng thái theo thời gian cần fact riêng.
+- Learning daily: unique theo learner/course/date/activity type hoặc enrollment/
+  ngày đã chốt; aggregate progress sources trước insert để không nhân dòng.
+- Dataset course: unique (`dataset_version_key`, `course_natural_key`), một
+  dòng mỗi khóa trong release bất biến.
+- View event: unique (`source_system`, `event_id`). Không dùng `view_count` làm
+  event key hoặc timestamp.
+- Recommendation event: unique (`source_system`, `run_id`, `item_id`); chỉ ghi
+  impression khi UI xác nhận đã hiển thị. Click/conversion nối qua item ID và
+  attribution window có version.
+- Model evaluation: unique (`evaluation_run_id`, `model_key`,
+  `dataset_version_key`, `evaluation_set_key`, `slice_key`); metric null nếu
+  denominator bằng 0.
+
+### 7.2. Index, partition và quyền
+
+Giai đoạn demo dùng bảng thường và index trên date FK, course FK, dataset/model
+version và source key; chỉ partition event fact theo tháng khi số liệu kích
+thước chứng minh cần thiết. Unique constraint nguồn phải bảo toàn idempotency.
+ETL role được ghi schema `analytics`; Superset role chỉ có `USAGE` và `SELECT`
+trên view/bảng được phép, không có quyền OLTP. HMAC secret nằm ngoài DB và log.
+
+### 7.3. Trình tự migration và đối chiếu
+
+1. Tạo schema, role/grant, dimensions conformed; seed `dim_date` theo miền ngày.
+2. Nạp registry dataset version cùng checksum; khóa release bất biến trước khi
+   nạp bridge skill/category.
+3. Nạp từng fact trong transaction theo batch; conflict chỉ update field được
+   phép sửa. Validation/FK lỗi thì rollback fact của batch và ghi trạng thái
+   `FAILED` riêng.
+4. Đối chiếu counts và amount theo currency/source/environment với OLTP. Do
+   OLTP hiện thiếu environment/refund ledger, net revenue chưa khả dụng cho đến
+   khi provenance nguồn được bổ sung.
+5. Cấp Superset read-only qua view KPI đã review; xác minh INSERT/UPDATE/DELETE
+   bị từ chối bằng đúng tài khoản read-only.
+
+Không tuyên bố Star Schema đã triển khai cho đến khi migration, ETL idempotent,
+reconciliation và quyền read-only chạy thành công trên PostgreSQL đích. Thiết
+kế cũng chưa “đã thống nhất” trước khi chủ sở hữu xác nhận.

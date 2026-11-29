@@ -265,3 +265,82 @@ release gate và profile tối thiểu do Backend cho phép; AI không đọc OL
 Không ghi “đã thống nhất” cho đến khi các chủ sở hữu phản hồi. Trước khi có
 phê duyệt mapping, không tạo API/pipeline/migration dựa trên các phần đang ghi
 là đề xuất.
+
+## 7. Bản chốt kỹ thuật đề nghị cho lần tích hợp đầu tiên
+
+Phần này cụ thể hóa các lựa chọn an toàn để nhóm review cùng một contract.
+Đây vẫn là **đề nghị**, không phải biên bản đồng thuận hay API đã triển khai.
+Nếu chủ sở hữu đổi mapping, tăng `contract_version` và ghi quyết định vào
+biên bản trước khi phát hành adapter.
+
+### 7.1. Quy tắc presence, null và validation
+
+| Trường hợp | Ý nghĩa chuẩn | Hành vi adapter/ranker |
+|---|---|---|
+| Field vắng hoặc `null` | Không có dữ liệu đáng tin cậy / chưa truy vấn được | Giữ unknown; phát warning có mã; không thay bằng 0, chuỗi rỗng hay `[]`. |
+| Mảng `[]` | Nguồn đã truy vấn và xác nhận không có phần tử | Xem là tập rỗng đã biết. |
+| Số `0` | Giá trị số 0 đã được nguồn xác nhận | Áp dụng như constraint thật; ví dụ ngân sách 0 chỉ chấp nhận khóa miễn phí cùng currency. |
+| Chuỗi rỗng / whitespace / sentinel | Dữ liệu không hợp lệ | Chuẩn hóa thành null trước validation. |
+| Enum không nhận diện, tiền không có currency, timestamp không parse | Dữ liệu lỗi | Từ chối request/record liên quan; ghi mã lỗi không chứa PII. |
+
+Validation cấp request đề nghị: `request_id` UUID; `contract_version` được hỗ
+trợ; `top_k` trong `[1, 100]`; `dataset_version` resolve thành release bất
+biến; model thuộc `M0`, `M1`, `M2`; `budget_currency` bắt buộc khi
+`max_budget_amount` có giá trị; `course_id` candidate không trùng. Ứng viên
+đưa vào ranker cần `approval_status=approved`, offer được phép và prerequisite
+mapping đã biết. Đây là contract đề nghị; `filter_candidates()` chưa kiểm tra
+toàn bộ envelope và chưa kiểm tra `quality_status`.
+
+### 7.2. Missing-data policy theo model
+
+| Model | Tính điểm khi thiếu feature | Xếp hạng / fallback |
+|---|---|---|
+| M0 TF-IDF | Bỏ qua document/token rỗng; nếu profile không còn goal/skill text thì không tạo điểm cá nhân hóa. | Fallback deterministic trên cùng pool đã qua hard filter; score null nếu không có tín hiệu. |
+| M1 embedding | Không embed null/chuỗi rỗng; cache key gồm dataset version, model/artifact version và normalized content hash. | Thiếu profile text thì fallback an toàn; lỗi model không được bỏ qua hard filter. |
+| M2 hybrid | `S`, `G`, `L` nullable độc lập. `G` chỉ tính khi taxonomy/mapping và skills-known; `L` chỉ tính khi target level và course level map được. | Chỉ chuẩn hóa trọng số trên component có dữ liệu nếu còn ít nhất một component; trả `insufficient_data` nếu không có component. Trả availability và warning. |
+
+Không biến missing component thành 0 vì 0 nghĩa là đã so sánh và không phù
+hợp. Chỉ trả `score` M2 trên thang `[0,100]` sau khi nhóm chốt công thức;
+component không phải xác suất. `popularity_score` không thay thế model score.
+
+### 7.3. Hình dạng response và khả năng tái lập
+
+Response mục tiêu gồm `request_id`, `contract_version`, `dataset_version`,
+`model_name`, `model_version`, `status`, `warnings`, `results[]` và
+`generated_at`. Mỗi result gồm `course_id`, `rank`, `score` nullable,
+`score_components` (`S/G/L`, có thể null), `explanation_codes[]` và
+`explanation_evidence[]`. Evidence trỏ tới field/source đã dùng, không chứa
+PII hoặc lý do không kiểm chứng được. Đánh giá tái lập cần snapshot/hash của
+profile đã loại PII, candidate set version, filter policy version, model
+artifact version và evaluation set version.
+
+`dataset_version` hiện là string trong release `metadata.json`. Nếu lưu vào
+PostgreSQL, dimension registry giữ version string unique, schema version,
+pipeline version, `created_at`, counts và digest; không giả định có UUID
+`DatasetVersions.id`. Chỉ tạo registry/migration sau khi duyệt semantics
+release và provenance.
+
+### 7.4. Ma trận quyết định nguồn hồ sơ
+
+| Input | Nguồn dự kiến | Trạng thái hiện tại | Ranh giới an toàn |
+|---|---|---|---|
+| Goals, skill, target level, budget, giờ/tuần | Profile/intake được người học lưu và Backend authorize | Chưa có model persistence xác nhận trong OLTP | Không suy từ hành vi hay tên khóa; chỉ gửi tối thiểu cần thiết. |
+| Purchased/enrolled/completed IDs | Payment/enrollment/progress qua Backend | Các bảng nguồn có, semantics trạng thái chưa chốt | Query lỗi trả null + warning; không gửi giao dịch hoặc PII. |
+| Candidate catalog ngoài | Release JSONL bất biến sau quality gate | Pipeline file có; database load chưa triển khai | `approved_candidate` không phải business approval; fail closed nếu thiếu quyết định duyệt. |
+| Candidate catalog nội bộ | `courses` qua Backend | Bảng có; `status` là string, crosswalk approval chưa xác nhận | Không suy `approved` từ `published`; Backend áp chính sách trước khi gọi AI. |
+
+### 7.5. Điều kiện hoàn tất hạng mục
+
+- Tài xác nhận source/crosswalk course, payment, enrollment, profile và policy
+  offer/approval; Huy xác nhận release, taxonomy và quality gate; Tiến xác nhận
+  envelope, version pinning, privacy và metric.
+- Lưu người xác nhận, ngày, contract version và quyết định; nếu chưa có phản
+  hồi, trạng thái vẫn là “đề nghị chờ review”.
+- Trước adapter: tạo schema HTTP (không dùng trực tiếp dataclass filter),
+  fixtures null/empty/zero, validation enum/currency, cùng candidate pool cho
+  M0/M1/M2 và kiểm tra approval gate.
+- Trước analytics migration: chốt DDL, key/idempotency, retention, environment
+  provenance, quyền đọc, pseudonym secret management và reconciliation queries.
+
+Chỉ khi các điều kiện được ký nhận mới đổi trạng thái sang “đã thống nhất”; việc
+push tài liệu lên GitHub tự nó không tạo đồng thuận của các thành viên.
