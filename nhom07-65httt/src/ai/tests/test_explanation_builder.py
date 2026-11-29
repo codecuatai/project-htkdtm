@@ -43,7 +43,7 @@ def test_build_trace_uses_only_versioned_input_evidence():
         approval_status="approved",
         offer_type="ONLINE",
         price_amount=150000,
-        price_currency="VND",
+        price_currency="vnd",
         duration_minutes=600,
         required_hours_per_week=4,
         popularity_score=2,
@@ -105,6 +105,7 @@ def test_build_trace_uses_only_versioned_input_evidence():
         target_skills=(WeightedTargetSkill("sql", "SQL", 2.0),),
         current_skill_ids=(),
         target_level="INTERMEDIATE",
+        skill_prerequisites={"sql": (), "dashboard": ("sql",)},
         model_config={"weights": {"S": 0.5, "G": 0.35, "L": 0.15}},
         learner_key="learner-1",
         created_at=datetime(2026, 11, 27, tzinfo=timezone.utc),
@@ -115,6 +116,10 @@ def test_build_trace_uses_only_versioned_input_evidence():
     claims = explanation["claims"]
     assert trace["model_version"] == "m2-hybrid-v1-test"
     assert trace["dataset_version_id"] == VERSION_ID
+    assert trace["input_snapshot"]["skill_prerequisites"] == {
+        "dashboard": ["sql"],
+        "sql": [],
+    }
     assert trace["candidate_set_hash"] == filter_result.candidate_set_hash
     assert item["score_components"] == {"S": 1.0, "G": 0.75, "L": 0.5}
     assert [claim["type"] for claim in claims] == [

@@ -5,6 +5,7 @@ from typing import Sequence
 
 from fastapi.testclient import TestClient
 
+import main as ai_main
 from main import app
 from src.recommendations import api as recommendation_api
 from src.recommendations.m1_semantic import M1SemanticRanker
@@ -93,6 +94,79 @@ def test_rank_endpoint_returns_top_k_score_components_and_versions():
     assert result["items"][0]["prerequisite_skill_ids"] == ["sql-basics"]
     assert result["items"][0]["total_score"] == result["items"][0]["score"]
     assert result["processing_time_ms"] >= 0
+
+
+def test_rank_endpoint_forwards_complete_trace_for_backend_persistence(
+    tmp_path: Path,
+    monkeypatch,
+):
+    captured: list[dict] = []
+
+    async def persist_trace(trace: dict[str, object]) -> bool:
+        captured.append(trace)
+        return True
+
+    monkeypatch.setattr(ai_main, "_persist_recommendation_trace", persist_trace)
+    monkeypatch.setenv(
+        "RECOMMENDATION_TRACE_URL",
+        "http://api:8000/api/v1/recommendations/runs",
+    )
+    body = _request_body(model="M2")
+    body["target_skills"] = [{"skill_id": "sql", "label": "SQL", "weight": 1}]
+    body["skill_prerequisites"] = {"sql": [], "analytics": ["sql"]}
+    ranker = M1SemanticRanker(cache_dir=tmp_path, encoder=FakeEncoder())
+    monkeypatch.setattr(recommendation_api, "_get_m1_ranker", lambda: ranker)
+    recommendation_api._cached_m2_ranker.cache_clear()
+
+    try:
+        response = TestClient(app).post(
+            "/recommendations/rank",
+            json=body,
+            headers={"X-Internal-API-Key": "ci-test-internal-key"},
+        )
+    finally:
+        recommendation_api._cached_m2_ranker.cache_clear()
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["trace_persisted"] is True
+    assert len(captured) == 1
+    trace = captured[0]
+    assert trace["model_version"] == result["model_version"]
+    assert trace["dataset_version_id"] == result["dataset_version_id"]
+    assert trace["model_config"]["weights"] == {
+        "S": 0.5,
+        "G": 0.35,
+        "L": 0.15,
+    }
+    assert trace["input_snapshot"]["skill_prerequisites"] == {
+        "analytics": ["sql"],
+        "sql": [],
+    }
+    assert trace["items"][0]["explanation"]["claims"]
+
+
+def test_rank_endpoint_reports_trace_persistence_failure(monkeypatch):
+    async def fail_persist(_trace: dict[str, object]) -> bool:
+        raise RuntimeError("backend unavailable")
+
+    monkeypatch.setattr(ai_main, "_persist_recommendation_trace", fail_persist)
+    monkeypatch.setenv(
+        "RECOMMENDATION_TRACE_URL",
+        "http://api:8000/api/v1/recommendations/runs",
+    )
+
+    response = TestClient(app).post(
+        "/recommendations/rank",
+        json=_request_body(),
+        headers={"X-Internal-API-Key": "ci-test-internal-key"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["message"] == (
+        "Recommendation trace could not be persisted; no results returned"
+    )
+    assert response.json()["detail"]["processing_time_ms"] >= 0
 
 
 def test_m2_api_returns_hybrid_components_and_skill_roadmap(

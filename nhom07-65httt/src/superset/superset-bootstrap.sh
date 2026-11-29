@@ -15,6 +15,9 @@ if [ ! -f "$admin_marker" ]; then
 fi
 
 superset init
+superset set-database-uri \
+    --database_name Analytics \
+    --uri "$SUPERSET_ANALYTICS_DATABASE_URI"
 
 bundle="$(mktemp /tmp/smartedu-bi.XXXXXX)"
 trap 'rm -f "$bundle"' EXIT

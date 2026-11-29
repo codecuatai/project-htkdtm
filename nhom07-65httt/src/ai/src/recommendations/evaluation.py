@@ -31,6 +31,42 @@ class RankingMetrics:
     prerequisite_violations: int = 0
 
 
+def acceptance_summary(
+    metrics_by_model: Mapping[str, RankingMetrics],
+    *,
+    baseline_name: str = "M0",
+    target_precision_at_5: float = 0.70,
+    target_ndcg_lift: float = 0.10,
+    target_p95_ms: float = 3000.0,
+) -> dict[str, object]:
+    """Report proposal thresholds without hiding misses or missing baselines."""
+    if baseline_name not in metrics_by_model:
+        raise ValueError(f"baseline {baseline_name} is missing")
+    baseline = metrics_by_model[baseline_name]
+    summary: dict[str, object] = {}
+    for name, metrics in metrics_by_model.items():
+        lift = (
+            metrics.ndcg_at_k / baseline.ndcg_at_k - 1.0
+            if baseline.ndcg_at_k > 0
+            else None
+        )
+        summary[name] = {
+            "ndcg_at_k": metrics.ndcg_at_k,
+            "precision_at_k": metrics.precision_at_k,
+            "p95_latency_ms": metrics.p95_latency_ms,
+            "profiles_under_top_k": metrics.profiles_under_top_k,
+            "prerequisite_violations": metrics.prerequisite_violations,
+            "ndcg_lift_vs_baseline": lift,
+            "meets_precision_target": metrics.precision_at_k >= target_precision_at_5,
+            "meets_latency_target": metrics.p95_latency_ms <= target_p95_ms,
+            "meets_ndcg_lift_target": (
+                None if name == baseline_name or lift is None
+                else lift >= target_ndcg_lift
+            ),
+        }
+    return summary
+
+
 def benchmark_latency(
     rank_once: Callable[[], object],
     *,

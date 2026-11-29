@@ -24,6 +24,8 @@ GRANT CONNECT ON DATABASE :"database_name" TO analytics_ro;
 REVOKE ALL ON SCHEMA analytics FROM analytics_ro;
 REVOKE ALL ON SCHEMA public FROM analytics_ro;
 GRANT USAGE ON SCHEMA analytics TO analytics_ro;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+    ON ALL TABLES IN SCHEMA analytics FROM analytics_ro;
 REVOKE ALL ON ALL TABLES IN SCHEMA analytics FROM analytics_ro;
 GRANT SELECT ON ALL TABLES IN SCHEMA analytics TO analytics_ro;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM analytics_ro;

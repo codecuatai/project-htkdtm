@@ -29,8 +29,28 @@ from src.recommendations.tfidf_baseline import (
 
 
 def _read_json_records(path: Path, collection_name: str) -> list[Mapping[str, object]]:
-    with path.open(encoding="utf-8-sig") as file:
-        data = json.load(file)
+    # Published crawl releases are JSONL; fixtures may be plain JSON arrays.
+    # Support both formats so M0 can evaluate the actual immutable release.
+    if path.suffix.lower() in {".jsonl", ".ndjson"}:
+        with path.open(encoding="utf-8-sig") as file:
+            data = []
+            for line_number, line in enumerate(file, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(
+                        f"{path}:{line_number} is not valid JSONL: {error.msg}"
+                    ) from error
+                if not isinstance(record, dict):
+                    raise ValueError(
+                        f"{path}:{line_number} must contain a JSON object"
+                    )
+                data.append(record)
+    else:
+        with path.open(encoding="utf-8-sig") as file:
+            data = json.load(file)
     if not isinstance(data, list):
         raise ValueError(f"{path} must contain a JSON array of {collection_name}")
     if any(not isinstance(item, dict) for item in data):

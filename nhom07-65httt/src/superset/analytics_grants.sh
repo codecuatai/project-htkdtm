@@ -3,6 +3,9 @@ set -eu
 
 attempt=0
 max_attempts="${ANALYTICS_SCHEMA_WAIT_ATTEMPTS:-60}"
+until [ "$(psql -X -tA -c "SELECT to_regnamespace('analytics') IS NOT NULL")" = "t" ]; do
+    echo "Waiting for analytics schema migration..."
+
 while :; do
     schema_ready="$(psql -X -tA -v ON_ERROR_STOP=1 \
         -c "SELECT to_regclass('analytics.v_bi_d3_ndcg_at_5') IS NOT NULL")"

@@ -87,6 +87,10 @@ class DimCourse(Base):
             name="ck_dim_course_approval",
         ),
         CheckConstraint(
+            "environment IN ('REAL', 'SANDBOX', 'DEMO')",
+            name="ck_dim_course_environment",
+        ),
+        CheckConstraint(
             "level IS NULL OR level IN ('BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS')",
             name="ck_dim_course_level",
         ),
@@ -135,7 +139,6 @@ class DimCategory(Base):
     )
     category_level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
-
 class DimSkill(Base):
     """Grain: 1 skill chuẩn hóa dùng cho độ phủ kỹ năng của khóa học."""
 
@@ -169,7 +172,6 @@ class BridgeCourseSkill(Base):
     )
     source_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-
 
 class DimModel(Base):
     """Grain: 1 phiên bản mô hình AI gợi ý."""
@@ -377,6 +379,7 @@ class FactRecommendationEvent(Base):
         Index("idx_fact_rec_model", "model_key"),
         Index("idx_fact_rec_student", "student_key"),
         Index("idx_fact_rec_request", "request_id"),
+
         CheckConstraint("environment IN ('REAL', 'SANDBOX', 'DEMO')", name="ck_fact_rec_env"),
         {"schema": "analytics"},
     )
@@ -494,6 +497,8 @@ class EtlBatchLog(Base):
     batch_id: Mapped[int] = mapped_column(PK_BIGINT, primary_key=True, autoincrement=True)
     batch_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     source_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
+    dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
     started_at: Mapped[datetime] = mapped_column(

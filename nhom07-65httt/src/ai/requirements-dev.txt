@@ -3,7 +3,7 @@
 # excluded; the embedding tests inject a fake encoder.
 pytest==7.4.4
 pytest-asyncio==0.23.3
-httpx==0.26.0
+httpx==0.28.1
 pytest-mock==3.14.0
 pydantic-settings==2.1.0
 scikit-learn==1.6.1
