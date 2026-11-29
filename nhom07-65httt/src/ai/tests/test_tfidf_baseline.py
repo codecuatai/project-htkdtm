@@ -219,4 +219,3 @@ def test_evaluator_exports_top_k_for_every_profile_and_reproducibility_metadata(
 
     assert output_path.read_bytes() == original_output
     assert metadata_path.read_bytes() == original_metadata
-

@@ -717,4 +717,3 @@ def _course_for_ranked_id(
         return courses_by_id[course_id]
     except KeyError as error:
         raise ValueError(f"ranked course {course_id} is missing from course catalog") from error
-
