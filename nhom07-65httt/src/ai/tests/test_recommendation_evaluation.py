@@ -4,6 +4,7 @@ from src.recommendations.evaluation import (
     ModelEvaluationRun,
     benchmark_latency,
     compare_model_runs,
+    acceptance_summary,
 )
 
 
@@ -99,3 +100,14 @@ def test_latency_benchmark_runs_warmup_and_returns_measured_samples():
 def test_latency_benchmark_requires_measured_runs():
     with pytest.raises(ValueError, match="at least 1"):
         benchmark_latency(lambda: None, measured_runs=0)
+
+
+def test_acceptance_summary_reports_threshold_misses_and_missing_ndcg_baseline():
+    metrics = compare_model_runs(
+        relevance_by_profile={"learner-1": {"course-a": 1}},
+        runs=[model_run("M0", ("course-a",), latency_ms=3200)],
+    )
+    summary = acceptance_summary(metrics, target_precision_at_5=0.1)
+    assert summary["M0"]["meets_precision_target"] is True
+    assert summary["M0"]["meets_latency_target"] is False
+    assert summary["M0"]["ndcg_lift_vs_baseline"] == 0

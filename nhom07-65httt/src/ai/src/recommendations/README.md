@@ -129,6 +129,10 @@ nodes, unknown prerequisite data, or cycles. The taxonomy and prerequisite
 mapping must come from an approved, versioned source; the ranker does not invent
 or infer that graph.
 
+`m2_ablation_weights()` provides the full model, without-`G`, and without-`L`
+configurations with remaining weights normalized. Evaluate these on the same
+dev/test profiles and candidate sets; use dev only for choosing weights.
+
 M2's default weights and all three component values are recorded in each result;
 price, commission, and popularity do not enter the scored formula. Popularity
 only orders candidates when every candidate has no calculable component. Weight
@@ -148,6 +152,9 @@ shared candidate set. It reports macro `NDCG@K`, `Precision@K`, profiles
 returning fewer than K items, and P50/P95 latency. `benchmark_latency()`
 collects end-to-end timings after warmup; precompute the M1 catalog before
 benchmarking and use at least 100 measured calls for a P95 report.
+`acceptance_summary()` reports each model against the proposed Precision@5,
+NDCG lift, and P95 thresholds, including misses and a null lift when M0 has
+zero NDCG. It does not claim success when required ground-truth data is absent.
 
 The repository includes M0 and the shared metric comparator, but no approved
 held-out relevance labels or production prerequisite taxonomy. Therefore no
