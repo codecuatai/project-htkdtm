@@ -15,6 +15,7 @@
 
 - Result: **18/18 comparisons matched; 0 mismatches; `all_match = true`**.
 - Scope: D2 uses SANDBOX and preserves currency grouping; D1 and D3 cover all environments. All history is included. This verifies view/query logic on synthetic data, not completeness or accuracy of production feeds.
+- CI reruns the complete migration and this fixture on PostgreSQL 14, then fails if any of the 18 independent comparisons differs.
 
 | Dashboard KPI | Scope | Independent SQL | Dashboard view | Match |
 |---|---|---:|---:|:---:|

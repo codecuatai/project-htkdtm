@@ -165,3 +165,47 @@ jobs:
           done
       - name: Test bundled database and dashboard contracts
         run: python -m unittest discover -s tests -v
+
+  bi-reconciliation:
+    name: CI · BI KPI reconciliation (PostgreSQL 14)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:14-alpine
+        env:
+          POSTGRES_DB: learning_hub
+          POSTGRES_USER: app_owner
+          POSTGRES_PASSWORD: test-owner-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app_owner -d learning_hub"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://app_owner:test-owner-password@localhost:5432/learning_hub
+      SECRET_KEY: ci-only-secret-key-for-the-bi-migration-check
+      INTERNAL_API_KEY: ci-only-internal-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: nhom07-65httt/src/backend/requirements*.txt
+      - name: Install backend migration dependencies
+        working-directory: nhom07-65httt/src/backend
+        run: pip install -r requirements-dev.txt
+      - name: Apply all application and analytics migrations
+        working-directory: nhom07-65httt/src/backend
+        run: alembic upgrade head
+      - name: Reconcile all dashboard KPIs against independent SQL
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f nhom07-65httt/analytics/reconciliation_seed.sql
+          report="$(psql -X -v ON_ERROR_STOP=1 -At -F '|' -f nhom07-65httt/analytics/reconciliation_queries.sql)"
+          printf '%s\n' "$report"
+          printf '%s\n' "$report" | awk -F '|' '
+            NF != 8 || $5 != "t" || $7 != "0" || $8 != "t" { failed = 1 }
+            END { if (NR < 18) failed = 1; exit failed }
+          '

@@ -37,10 +37,19 @@ def column(
 
 
 def metric(name: str, expression: str, label: str, number_format: str = ",.1f") -> dict[str, str]:
+    normalized_expression = expression.strip().upper()
+    metric_type = next(
+        (
+            aggregate.lower()
+            for aggregate in ("SUM", "AVG", "MIN", "MAX", "COUNT")
+            if normalized_expression.startswith(f"{aggregate}(")
+        ),
+        "custom",
+    )
     return {
         "metric_name": name,
         "expression": expression,
-        "metric_type": "count",
+        "metric_type": metric_type,
         "verbose_name": label,
         "d3format": number_format,
     }
