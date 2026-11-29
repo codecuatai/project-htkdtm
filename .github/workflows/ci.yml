@@ -85,3 +85,82 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Compose config
         run: docker compose --env-file .env.example config --quiet
+
+  superset:
+    name: CI · Superset bundle and read-only setup
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:14-alpine
+        env:
+          POSTGRES_DB: learning_hub
+          POSTGRES_USER: app_owner
+          POSTGRES_PASSWORD: test-owner-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app_owner -d learning_hub"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: learning_hub
+      PGUSER: app_owner
+      PGPASSWORD: test-owner-password
+      POSTGRES_DB: learning_hub
+      POSTGRES_USER: app_owner
+      ANALYTICS_RO_PASSWORD: ci-readonly-password-with-32-bytes-min
+      ANALYTICS_READONLY_SQL: analytics_readonly.sql
+    defaults:
+      run:
+        working-directory: nhom07-65httt/src/superset
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate Superset startup scripts
+        run: |
+          sh -n superset-bootstrap.sh
+          sh -n analytics_grants.sh
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Prepare disposable analytics database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA analytics;
+          CREATE TABLE analytics.fixture_fact (id integer PRIMARY KEY, amount integer NOT NULL);
+          INSERT INTO analytics.fixture_fact VALUES (1, 42);
+          CREATE VIEW analytics.v_bi_d1_dataset_supply AS SELECT count(*) AS sample_count FROM analytics.fixture_fact;
+          CREATE TABLE public.users (id integer PRIMARY KEY);
+          SQL
+      - name: Apply and verify read-only role grants
+        run: |
+          sh analytics_grants.sh
+          PGPASSWORD="$ANALYTICS_RO_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
+            -U analytics_ro -d "$POSTGRES_DB" \
+            -c "SELECT * FROM analytics.v_bi_d1_dataset_supply"
+          psql -X -v ON_ERROR_STOP=1 -c \
+            "CREATE TABLE analytics.future_fact (id integer PRIMARY KEY)"
+          PGPASSWORD="$ANALYTICS_RO_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
+            -U analytics_ro -d "$POSTGRES_DB" \
+            -c "SELECT * FROM analytics.future_fact"
+          for statement in \
+            "INSERT INTO analytics.fixture_fact VALUES (2, 99)" \
+            "UPDATE analytics.fixture_fact SET amount = 99 WHERE id = 1" \
+            "DELETE FROM analytics.fixture_fact WHERE id = 1" \
+            "CREATE TABLE analytics.forbidden_fact (id integer)" \
+            "CREATE TABLE public.forbidden_table (id integer)" \
+            "SELECT * FROM public.users"; do
+            if PGPASSWORD="$ANALYTICS_RO_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
+              -U analytics_ro -d "$POSTGRES_DB" -c "$statement"; then
+              echo "analytics_ro unexpectedly succeeded: $statement"
+              exit 1
+            fi
+          done
+      - name: Test bundled database and dashboard contracts
+        run: python -m unittest discover -s tests -v
