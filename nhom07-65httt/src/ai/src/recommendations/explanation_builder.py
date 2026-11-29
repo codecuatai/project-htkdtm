@@ -157,6 +157,7 @@ def build_recommendation_trace(
     target_skills: Sequence[WeightedTargetSkill] | None = None,
     current_skill_ids: Collection[str] | None = None,
     target_level: str | None = None,
+    skill_prerequisites: Mapping[str, Collection[str] | None] | None = None,
     model_config: Mapping[str, object] | None = None,
     student_id: str | UUID | None = None,
     learner_key: str | None = None,
@@ -215,6 +216,9 @@ def build_recommendation_trace(
         candidate.course_id: candidate for candidate in candidate_filter_result.candidates
     }
     normalized_targets = _normalized_target_skills(target_skills)
+    skill_prerequisite_snapshot = _skill_prerequisite_snapshot(
+        skill_prerequisites
+    )
     prerequisite_snapshot = (
         {
             course_id: list(prerequisites)
@@ -269,6 +273,7 @@ def build_recommendation_trace(
             "current_skill_ids": _sorted_or_none(current_skill_ids),
             "target_level": target_level,
             "course_prerequisites": prerequisite_snapshot,
+            "skill_prerequisites": skill_prerequisite_snapshot,
         },
         "filter_snapshot": {
             "input_candidate_ids": list(candidate_filter_result.input_candidate_ids),
@@ -555,7 +560,7 @@ def _price_evidence(
     if profile.max_budget_amount is not None:
         if candidate.price_amount is None or candidate.price_currency is None:
             warnings.add("profile.max_budget_amount")
-        elif candidate.price_currency == profile.budget_currency:
+        elif candidate.price_currency.strip().upper() == profile.budget_currency.strip().upper():
             within_budget = candidate.price_amount <= profile.max_budget_amount
         else:
             warnings.add("profile.budget_currency")
@@ -673,6 +678,40 @@ def _normalized_target_skills(
     if target_skills is None:
         return None
     return tuple(sorted(target_skills, key=lambda skill: skill.skill_id))
+
+
+def _skill_prerequisite_snapshot(
+    prerequisites: Mapping[str, Collection[str] | None] | None,
+) -> dict[str, list[str] | None] | None:
+    if prerequisites is None:
+        return None
+    snapshot: dict[str, list[str] | None] = {}
+    for skill_id, required_ids in sorted(prerequisites.items()):
+        if not isinstance(skill_id, str) or not skill_id.strip():
+            raise ValueError("skill prerequisite graph keys must be non-empty strings")
+        if required_ids is None:
+            snapshot[skill_id] = None
+        else:
+            snapshot[skill_id] = list(
+                _validate_skill_id_collection(
+                    required_ids,
+                    field_name=f"skill_prerequisites.{skill_id}",
+                )
+            )
+    return snapshot
+
+
+def _validate_skill_id_collection(
+    values: Collection[str],
+    *,
+    field_name: str,
+) -> tuple[str, ...]:
+    if isinstance(values, (str, bytes, bytearray)):
+        raise ValueError(f"{field_name} must be a collection of skill IDs")
+    normalized = tuple(values)
+    if any(not isinstance(value, str) or not value.strip() for value in normalized):
+        raise ValueError(f"{field_name} must contain non-empty skill IDs")
+    return tuple(sorted(set(normalized)))
 
 
 def _sorted_or_none(values: Collection[str] | None) -> list[str] | None:

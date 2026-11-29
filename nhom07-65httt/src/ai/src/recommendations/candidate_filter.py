@@ -377,6 +377,8 @@ def _profile_warnings(profile: StudentProfile) -> set[str]:
     optional_fields = (
         ("allowed_offer_types", profile.allowed_offer_types),
         ("purchased_course_ids", profile.purchased_course_ids),
+        ("enrolled_course_ids", profile.enrolled_course_ids),
+        ("completed_course_ids", profile.completed_course_ids),
         ("exclude_course_ids", profile.exclude_course_ids),
         ("max_budget_amount", profile.max_budget_amount),
         ("available_hours_per_week", profile.available_hours_per_week),
@@ -388,11 +390,6 @@ def _profile_warnings(profile: StudentProfile) -> set[str]:
     )
     if profile.exclude_enrolled_or_completed is None:
         warnings.add("profile.exclude_enrolled_or_completed")
-    elif profile.exclude_enrolled_or_completed:
-        if profile.enrolled_course_ids is None:
-            warnings.add("profile.enrolled_course_ids")
-        if profile.completed_course_ids is None:
-            warnings.add("profile.completed_course_ids")
     return warnings
 
 
@@ -427,8 +424,6 @@ def _apply_history_filters(
         pass
     elif candidate.course_id in profile.exclude_course_ids:
         reasons.append("explicitly_excluded")
-    if profile.exclude_enrolled_or_completed is not True:
-        return
     for field_name, course_ids, reason in (
         ("enrolled_course_ids", profile.enrolled_course_ids, "already_enrolled"),
         ("completed_course_ids", profile.completed_course_ids, "already_completed"),

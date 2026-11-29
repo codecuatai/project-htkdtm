@@ -87,6 +87,10 @@ class DimCourse(Base):
             name="ck_dim_course_approval",
         ),
         CheckConstraint(
+            "environment IN ('REAL', 'SANDBOX', 'DEMO')",
+            name="ck_dim_course_environment",
+        ),
+        CheckConstraint(
             "level IS NULL OR level IN ('BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS')",
             name="ck_dim_course_level",
         ),

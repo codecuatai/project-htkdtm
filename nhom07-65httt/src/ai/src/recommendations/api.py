@@ -13,7 +13,7 @@ from functools import lru_cache
 from typing import Literal, Mapping
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from src.recommendations.candidate_filter import (
     CandidateFilterResult,
@@ -22,6 +22,7 @@ from src.recommendations.candidate_filter import (
     filter_candidates,
 )
 from src.recommendations.explanation_builder import (
+    RankedItemEvidence,
     build_recommendation_trace,
     ranked_items_from_m0,
     ranked_items_from_m1,
@@ -39,6 +40,7 @@ from src.recommendations.m2_hybrid import (
 )
 from src.recommendations.tfidf_baseline import (
     MODEL_VERSION as M0_MODEL_VERSION,
+    VECTORIZER_CONFIG,
     CourseDocument,
     LearnerProfile,
     TfidfBaseline,
@@ -198,6 +200,8 @@ class RoadmapItem(BaseModel):
 
 
 class RecommendationResponse(BaseModel):
+    _audit_trace: dict[str, object] | None = PrivateAttr(default=None)
+
     status: Literal["ok", "fallback"]
     request_id: UUID
     model: ModelName
@@ -214,6 +218,7 @@ class RecommendationResponse(BaseModel):
     fallback: bool
     fallback_reason: str | None
     processing_time_ms: float
+    trace_persisted: bool | None = None
 
 
 def _get_m1_ranker() -> M1SemanticRanker:
@@ -277,6 +282,11 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
             }
             skill_roadmap = None
             roadmap_warning = "roadmap_available_only_for_M2"
+            model_config_snapshot = {
+                "model": model,
+                "model_version": model_version,
+                "vectorizer_config": VECTORIZER_CONFIG,
+            }
             ranker_fallback_reason = next(
                 (item.fallback_reason for item in ranked if item.fallback_reason),
                 filter_result.fallback_reason,
@@ -299,6 +309,13 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
             }
             skill_roadmap = None
             roadmap_warning = "roadmap_available_only_for_M2"
+            model_config_snapshot = {
+                "model": model,
+                "model_version": model_version,
+                "embedding_model": ranker.model_name,
+                "embedding_revision": ranker.model_revision,
+                "batch_size": ranker.batch_size,
+            }
             ranker_fallback_reason = result.fallback_reason or filter_result.fallback_reason
         else:
             ranker = _cached_m2_ranker()
@@ -347,6 +364,19 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
             ranker_fallback_reason = (
                 result.semantic_fallback_reason or filter_result.fallback_reason
             )
+            model_config_snapshot = {
+                "model": model,
+                "model_version": model_version,
+                "formula": "100*(S*wS+G*wG+L*wL)",
+                "weights": {
+                    "S": ranker.weights.semantic,
+                    "G": ranker.weights.skill_coverage,
+                    "L": ranker.weights.level_fit,
+                },
+                "embedding_model": ranker.semantic_ranker.model_name,
+                "embedding_revision": ranker.semantic_ranker.model_revision,
+                "batch_size": ranker.semantic_ranker.batch_size,
+            }
 
         trace = build_recommendation_trace(
             request_id=payload.request_id,
@@ -371,7 +401,8 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
             ),
             current_skill_ids=current_skill_ids,
             target_level=payload.profile.target_level,
-            model_config={"model": model},
+            skill_prerequisites=payload.skill_prerequisites,
+            model_config=model_config_snapshot,
             student_id=payload.student_id,
             learner_key=payload.learner_key,
         )
@@ -402,7 +433,7 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
         api_fallback = ranker_fallback_reason is not None
         if ranker_fallback_reason is not None:
             warnings.add(ranker_fallback_reason)
-        return RecommendationResponse(
+        response = RecommendationResponse(
             status="fallback" if api_fallback else "ok",
             request_id=payload.request_id,
             model=model,
@@ -420,12 +451,16 @@ def rank_recommendations(payload: RecommendationRequest) -> RecommendationRespon
             fallback_reason=ranker_fallback_reason if api_fallback else None,
             processing_time_ms=_elapsed_ms(started),
         )
+        response._audit_trace = trace
+        return response
     except Exception:
         logger.exception("Recommendation ranking failed; returning eligible fallback")
         return _filtered_fallback(
             payload,
             filter_result,
             courses,
+            learner_profile=learner,
+            current_skill_ids=current_skill_ids,
             model_version=model_version,
             started=started,
             reason="ranking_failed",
@@ -730,11 +765,14 @@ def _filtered_fallback(
     filter_result: CandidateFilterResult,
     courses: tuple[CourseDocument, ...],
     *,
+    learner_profile: LearnerProfile,
+    current_skill_ids: tuple[str, ...] | None,
     model_version: str,
     started: float,
     reason: str,
 ) -> RecommendationResponse:
     courses_by_id = {course.course_id: course for course in courses}
+    fallback_candidates = filter_result.fallback_candidates[: payload.top_k]
     items = [
         RecommendationItem(
             course_id=candidate.course_id,
@@ -756,12 +794,79 @@ def _filtered_fallback(
                 "missing_fields_to_confirm": ["recommendation_ranking_failed"],
             },
         )
-        for rank, candidate in enumerate(
-            filter_result.fallback_candidates[: payload.top_k],
-            start=1,
-        )
+        for rank, candidate in enumerate(fallback_candidates, start=1)
     ]
-    return RecommendationResponse(
+    audit_trace = None
+    try:
+        fallback_evidence = tuple(
+            RankedItemEvidence(
+                course=courses_by_id[candidate.course_id],
+                rank=rank,
+                score=None,
+                score_scale="0-100" if payload.selected_model == "M2" else "0-1",
+                ranking_method="popularity_fallback",
+                dataset_version_id=payload.dataset_version_id,
+                model_version=model_version,
+                score_components={"S": None, "G": None, "L": None},
+                fallback_reason=reason,
+            )
+            for rank, candidate in enumerate(fallback_candidates, start=1)
+        )
+        audit_trace = build_recommendation_trace(
+            request_id=payload.request_id,
+            model_name=payload.selected_model,
+            model_version=model_version,
+            dataset_version_id=payload.dataset_version_id,
+            top_k=payload.top_k,
+            learner_profile=learner_profile,
+            ranked_items=fallback_evidence,
+            candidate_filter_result=filter_result,
+            target_skills=(
+                tuple(
+                    WeightedTargetSkill(
+                        skill_id=skill.skill_id,
+                        label=skill.label,
+                        weight=skill.weight,
+                    )
+                    for skill in payload.target_skills
+                )
+                if payload.target_skills is not None
+                else None
+            ),
+            current_skill_ids=current_skill_ids,
+            target_level=payload.profile.target_level,
+            skill_prerequisites=payload.skill_prerequisites,
+            model_config={
+                "model": payload.selected_model,
+                "model_version": model_version,
+                "fallback_reason": reason,
+            },
+            student_id=payload.student_id,
+            learner_key=payload.learner_key,
+        )
+    except Exception:
+        logger.exception("Unable to build a trace for the safe ranking fallback")
+    if audit_trace is not None:
+        raw_items = audit_trace.get("items")
+        if isinstance(raw_items, list) and all(
+            isinstance(entry, dict) for entry in raw_items
+        ):
+            fallback_components = {
+                candidate.course_id: {"S": None, "G": None, "L": None}
+                for candidate in fallback_candidates
+            }
+            items = [
+                _response_item(
+                    entry,
+                    courses_by_id,
+                    fallback_components,
+                    "0-100" if payload.selected_model == "M2" else "0-1",
+                    payload.selected_model,
+                )
+                for entry in raw_items
+            ]
+
+    response = RecommendationResponse(
         status="fallback",
         request_id=payload.request_id,
         model=payload.selected_model,
@@ -774,13 +879,21 @@ def _filtered_fallback(
         skill_roadmap=None,
         roadmap_warning="roadmap_unavailable_during_fallback",
         missing_fields_warning=sorted(
-            set(filter_result.missing_fields_warning) | _profile_missing_fields(payload)
+            set(filter_result.missing_fields_warning)
+            | _profile_missing_fields(payload)
+            | {warning for item in items for warning in item.warnings}
         ),
-        warnings=["recommendation_ranking_failed"],
+        warnings=sorted(
+            {"recommendation_ranking_failed"}
+            | {warning for item in items for warning in item.warnings}
+        ),
         fallback=True,
         fallback_reason=reason,
         processing_time_ms=_elapsed_ms(started),
+        trace_persisted=False if audit_trace is None else None,
     )
+    response._audit_trace = audit_trace
+    return response
 
 
 def failure_fallback(

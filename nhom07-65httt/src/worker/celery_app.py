@@ -54,6 +54,13 @@ celery_app.conf.update(
     worker_max_tasks_per_child=20, # Recycle worker child to prevent PyTorch memory leaks
     task_acks_late=True,
     worker_concurrency=int(os.getenv("CELERY_CONCURRENCY", "2")),
+    beat_schedule={
+        "analytics-etl-every-six-hours": {
+            "task": "run_analytics_etl_batch",
+            "schedule": 6 * 60 * 60,
+            "kwargs": {},
+        },
+    },
 )
 
 try:
