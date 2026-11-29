@@ -377,7 +377,6 @@ class FactRecommendationEvent(Base):
         Index("idx_fact_rec_request", "request_id"),
 
         CheckConstraint("environment IN ('REAL', 'SANDBOX', 'DEMO')", name="ck_fact_rec_env"),
-dev
         {"schema": "analytics"},
     )
 

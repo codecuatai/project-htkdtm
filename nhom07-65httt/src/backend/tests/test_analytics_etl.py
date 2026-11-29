@@ -47,6 +47,7 @@ from app.models.enrollment import Enrollment
 from app.models.lesson_progress import LessonProgress
 from app.models.material_progress import MaterialProgress
 from app.models.payment import Payment
+from app.models.recommendation import RecommendationItem, RecommendationRun
 from app.models.user import User
 
 
@@ -87,6 +88,8 @@ def etl_test_env():
             LessonProgress.__table__,
             MaterialProgress.__table__,
             QuizAttempt.__table__,
+            RecommendationRun.__table__,
+            RecommendationItem.__table__,
         ],
     )
 
