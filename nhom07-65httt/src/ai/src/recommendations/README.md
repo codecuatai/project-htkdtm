@@ -2,12 +2,16 @@
 
 ## Shared candidate set
 
-`LearnerProfile.candidate_course_ids` is the candidate set after the caller has
-applied the same approved-course, eligibility, purchase/enrollment, and
-prerequisite hard filters for every model. `null` means use the full supplied
-catalog; an empty list means no eligible courses. M0, M1, and M2 resolve and
-sort these IDs with the same helper. They do not independently infer a different
-hard-filter result.
+`candidate_filter.filter_candidates()` applies approved-course, offer,
+purchase/enrollment/completion, budget, weekly workload, and prerequisite
+constraints once. Its result's `profile_for()` pins
+`LearnerProfile.candidate_course_ids`; pass that same profile to M0, M1, and
+M2. `null` candidate IDs means use the full supplied catalog only for callers
+that deliberately bypass eligibility filtering; production recommendation
+requests must use the filter result. An empty list means no eligible courses.
+Unknown prerequisite data fails closed, and fallback ranking never relaxes a
+hard constraint. Missing optional profile fields are returned in
+`missing_fields_warning`.
 
 The current ranker input deliberately excludes price and commission. They are
 not ranking features and cannot increase an M2 score. Popularity is used only
