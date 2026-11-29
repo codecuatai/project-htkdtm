@@ -167,6 +167,35 @@ def test_missing_optional_profile_filters_keep_candidates_and_warn():
     }.issubset(result.missing_fields_warning)
 
 
+def test_known_study_history_is_always_filtered_even_if_legacy_flag_is_false():
+    candidates = [
+        course_candidate("new-course"),
+        course_candidate("in-progress-course"),
+        course_candidate("completed-course"),
+    ]
+    profile = complete_filter_profile(
+        enrolled_course_ids=("in-progress-course",),
+        completed_course_ids=("completed-course",),
+        exclude_enrolled_or_completed=False,
+    )
+
+    result = filter_candidates(
+        candidates,
+        profile,
+        {candidate.course_id: () for candidate in candidates},
+        dataset_version_id=VERSION_ID,
+    )
+
+    assert result.eligible_candidate_ids == ("new-course",)
+    rejection_reasons = {
+        rejection.course_id: rejection.reasons
+        for rejection in result.rejected_candidates
+    }
+    assert "already_enrolled" in rejection_reasons["in-progress-course"]
+    assert "already_completed" in rejection_reasons["completed-course"]
+    assert result.prerequisite_violations == 0
+
+
 def test_unknown_completion_history_fails_closed_for_courses_with_prerequisites():
     candidates = [
         course_candidate("requires-prereq"),

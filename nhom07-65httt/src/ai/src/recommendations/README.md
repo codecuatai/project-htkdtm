@@ -89,6 +89,8 @@ for already-purchased/already-studied courses, budget/currency, required weekly
 hours, and `CoursePrerequisites`. The prerequisite mapping is
 `course_id -> prerequisite_course_ids`: an empty list means verified no
 prerequisites, while a missing mapping or `null` is unknown and fails closed.
+Known purchased, enrolled, and completed course IDs are always excluded; the
+legacy `exclude_enrolled_or_completed` flag cannot disable this hard filter.
 Courses with unmet prerequisites, or known prerequisites but missing completion
 history, are excluded. This is the safety exception to fail-open handling of
 missing optional learner fields.
