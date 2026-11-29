@@ -79,6 +79,7 @@ class SupersetBundleTests(unittest.TestCase):
     def test_database_grants_are_narrow_and_verified_at_startup(self):
         sql = (Path(__file__).parents[1] / "analytics_readonly.sql").read_text(encoding="utf-8")
         normalized = " ".join(sql.split()).lower()
+        grant_script = (Path(__file__).parents[1] / "analytics_grants.sh").read_text(encoding="utf-8")
 
         self.assertIn("grant usage on schema analytics to analytics_ro", normalized)
         self.assertIn("grant select on all tables in schema analytics to analytics_ro", normalized)
@@ -87,6 +88,8 @@ class SupersetBundleTests(unittest.TestCase):
         self.assertIn("from pg_auth_members", normalized)
         self.assertIn("analytics_ro_permissions_ok", normalized)
         self.assertIn("has_table_privilege('analytics_ro', relation.oid, 'delete')", normalized)
+        self.assertIn('max_attempts="${ANALYTICS_SCHEMA_WAIT_ATTEMPTS:-60}"', grant_script)
+        self.assertIn("analytics.v_bi_d3_ndcg_at_5", grant_script)
 
 
 if __name__ == "__main__":
