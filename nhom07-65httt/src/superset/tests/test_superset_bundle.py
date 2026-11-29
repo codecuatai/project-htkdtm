@@ -8,8 +8,8 @@ import unittest
 from urllib.parse import quote
 from zipfile import ZipFile
 
+from build_bi_dashboard_bundle import CHART_SPECS, DATASETS, DASHBOARDS, build_bundle
 from build_bi_dashboard_bundle import DATASETS, build_bundle
-
 
 class SupersetBundleTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -71,6 +71,77 @@ class SupersetBundleTests(unittest.TestCase):
 
         self.assertEqual(len(dashboards), 3)
         self.assertTrue(all(dashboard["published"] for dashboard in dashboards))
+        expected_filters = {
+            "Thời gian",
+            "Khóa học",
+            "Danh mục",
+            "Nguồn",
+            "Môi trường",
+            "Mô hình",
+        }
+        for dashboard in dashboards:
+            filters = dashboard["metadata"]["native_filter_configuration"]
+            self.assertEqual({item["name"] for item in filters}, expected_filters)
+            self.assertIn("REAL/SANDBOX/DEMO", dashboard["description"])
+
+        d2_filters = dashboards[1]["metadata"]["native_filter_configuration"]
+        environment_filter = next(item for item in d2_filters if item["name"] == "Môi trường")
+        self.assertEqual(environment_filter["defaultDataMask"]["filterState"]["value"], ["SANDBOX"])
+
+    def test_dashboard_charts_cover_the_required_d1_d2_d3_kpis(self):
+        required_metrics = {
+            "d1": {
+                "approved_courses", "skill_coverage", "missing_fields", "failed_batches",
+            },
+            "d2": {"valid_orders", "net_receipts", "conversion_7d"},
+            "d3": {
+                "enrollments", "completed_30d", "quiz_average", "impressions", "clicks",
+                "recommendation_ctr", "evaluated_profiles", "ndcg_at_5_weighted",
+            },
+        }
+        for dashboard in DASHBOARDS:
+            dashboard_metrics = {
+                metric_name
+                for chart_index in dashboard["chart_indexes"]
+                for metric_name in CHART_SPECS[chart_index]["metrics"]
+            }
+            self.assertTrue(required_metrics[dashboard["key"]] <= dashboard_metrics)
+
+        ndcg_chart = next(spec for spec in CHART_SPECS if "ndcg_at_5_weighted" in spec["metrics"])
+        self.assertIn("model_name", ndcg_chart["groupby"])
+
+    def test_guarded_ratio_metrics_and_no_data_labels_are_exported(self):
+        guarded_metrics = {
+            "conversion_7d", "completed_30d", "quiz_average", "recommendation_ctr",
+            "ndcg_at_5_weighted",
+        }
+        for dataset in DATASETS.values():
+            for saved_metric in dataset["metrics"]:
+                if saved_metric["metric_name"] in guarded_metrics:
+                    self.assertIn("CASE WHEN", saved_metric["expression"].upper())
+                    self.assertIn("NULLIF", saved_metric["expression"].upper())
+
+        views_sql = (Path(__file__).parents[2] / "backend" / "alembic" / "sql" / "bi_dashboard_views.sql")
+        sql = views_sql.read_text(encoding="utf-8")
+        self.assertEqual(sql.count("'Chưa đủ dữ liệu'"), 6)
+        for view_name in (
+            "v_bi_d2_conversion_7d", "v_bi_d3_learning_summary",
+            "v_bi_d3_recommendation_ctr", "v_bi_d3_ndcg_at_5",
+        ):
+            self.assertIn(f"analytics.{view_name}", sql)
+
+    def test_saved_metric_aggregation_type_matches_its_sql_expression(self):
+        with ZipFile(self.bundle_path) as archive:
+            for dataset in DATASETS:
+                asset = self._read_asset(archive, f"datasets/{dataset}.yaml")
+                for saved_metric in asset["metrics"]:
+                    expression = saved_metric["expression"].strip().upper()
+                    expected_type = next(
+                        (aggregate.lower() for aggregate in ("SUM", "AVG", "MIN", "MAX", "COUNT")
+                         if expression.startswith(f"{aggregate}(")),
+                        "custom",
+                    )
+                    self.assertEqual(saved_metric["metric_type"], expected_type)
         for dashboard in dashboards:
             filters = dashboard["metadata"]["native_filter_configuration"]
             self.assertTrue(any(item["name"] == "Môi trường" for item in filters))

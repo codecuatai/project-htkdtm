@@ -112,7 +112,10 @@ Cả ba dashboard có bộ lọc thời gian, khóa học, danh mục, nguồn, 
 (`REAL` / `SANDBOX` / `DEMO`) và mô hình. Bộ lọc chỉ tác động tới chart có chiều dữ
 liệu tương ứng. Mỗi chart hiển thị nhãn môi trường, trạng thái mẫu số và
 `refreshed_at`; thời điểm refresh ưu tiên batch thành công gần nhất cùng môi trường,
-sau đó mới fallback về thời điểm ghi nhận dữ liệu nguồn.
+sau đó mới fallback về thời điểm ghi nhận dữ liệu nguồn. Bộ lọc Mô hình có cùng
+vị trí trên cả ba dashboard và chỉ lọc các biểu đồ AI D3 có chiều `model_name`;
+D1/D2 không gắn mô hình vào số liệu nguồn cung hoặc doanh thu để tránh nhân đôi
+hoặc gán sai số liệu.
 
 Các phép chia dùng `NULLIF`/`CASE`; cohort chưa trưởng thành, không có mẫu số, hoặc
 chưa có lượt đánh giá được đánh dấu `Chưa đủ dữ liệu`, không thay bằng 0 hoặc điểm tự
