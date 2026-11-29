@@ -1,5 +1,37 @@
 # Recommendation rankers
 
+## M0 TF-IDF baseline
+
+`TfidfBaseline` fits a fixed word unigram/bigram TF-IDF vectorizer over each
+course's title, description, skills, and skill provenance fields. The learner
+query combines goals, current skills, and optional target text. Unicode text
+and the shared scikit-learn tokenizer handle Vietnamese and English terms; this
+is lexical matching, not Vietnamese morphological segmentation. The fitted
+catalog is sorted by stable course ID and cosine ties break by course ID.
+Cold-start and zero-match queries use deterministic popularity fallback, then
+course ID; the score scale is cosine `[0,1]` and fallback rows carry score 0
+with an explicit fallback reason.
+
+`evaluate_tfidf.py` evaluates every profile and writes Top-K CSV plus a JSON
+manifest with input SHA-256 hashes, dataset/model version, Python/scikit-learn
+versions, vectorizer configuration, per-profile candidate-set hashes, and
+output hash. It accepts JSON arrays for test fixtures and JSONL (`.jsonl` or
+`.ndjson`) course catalogs as emitted by the dataset release pipeline:
+
+```bash
+python -m src.recommendations.evaluate_tfidf \
+  --courses data/releases/<version>/courses.jsonl \
+  --profiles data/evaluation/profiles.json \
+  --output reports/m0-topk.csv \
+  --dataset-version <version> --top-k 5
+```
+
+Use the same profile file, immutable dataset version, and filtered candidate
+IDs when running M1/M2. Run `compare_model_runs()` on these outputs and the
+same relevance labels for scientific comparison. The manifest makes a run
+auditable; exact reproduction still requires the recorded Python and library
+versions and identical input bytes.
+
 ## Shared candidate set
 
 `candidate_filter.filter_candidates()` applies approved-course, offer,
