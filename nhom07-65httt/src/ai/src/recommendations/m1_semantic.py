@@ -282,6 +282,11 @@ class M1SemanticRanker:
             ),
         )
 
+    def warmup(self) -> None:
+        """Load the configured encoder before recommendation traffic arrives."""
+        with self._lock:
+            self._encode(["recommendation model warm-up"])
+
     def _get_encoder(self) -> SentenceEncoder:
         if self._encoder is None:
             try:

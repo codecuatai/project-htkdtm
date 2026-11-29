@@ -8,6 +8,8 @@ import secrets
 from contextlib import asynccontextmanager
 
 import json as _json
+import logging
+import time
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.gzip import GZipMiddleware
@@ -35,6 +37,12 @@ from src.schemas.responses import (
     QuizGenerateResponse,
     QuizQuestion,
     TokenUsage,
+)
+from src.recommendations.api import (
+    RecommendationRequest,
+    RecommendationResponse,
+    failure_fallback,
+    rank_recommendations,
 )
 from src.workflows.graph import build_graph
 
@@ -78,6 +86,12 @@ async def lifespan(app: FastAPI):
             log.info("SentenceTransformer embedding model warmed up successfully")
         except Exception as exc:
             log.warning("Embedding model warmup deferred: %s", exc)
+        try:
+            from src.recommendations.api import warmup_recommendation_embeddings
+            warmup_recommendation_embeddings()
+            log.info("Recommendation embedding model warmed up successfully")
+        except Exception as exc:
+            log.warning("Recommendation embedding warmup deferred: %s", exc)
 
     threading.Thread(target=_warmup_embeddings, daemon=True).start()
 
@@ -134,6 +148,26 @@ def health_check():
 @app.get("/ready")
 def readiness_check():
     return {"ready": True}
+
+
+@app.post("/recommendations/rank", response_model=RecommendationResponse)
+async def recommendation_rank(
+    payload: RecommendationRequest,
+    _=Depends(verify_internal_key),
+) -> RecommendationResponse:
+    """Rank approved course snapshots with M0, M1, or M2."""
+    started = time.perf_counter()
+    try:
+        return await run_in_threadpool(rank_recommendations, payload)
+    except Exception:
+        logging.getLogger("ai.recommendations").exception(
+            "Recommendation endpoint failed before a safe candidate set was available"
+        )
+        return failure_fallback(
+            payload,
+            started,
+            reason="recommendation_service_unavailable",
+        )
 
 
 @app.post("/chat/ask", response_model=ChatResponse)
