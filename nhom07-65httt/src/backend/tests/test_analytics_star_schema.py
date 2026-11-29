@@ -19,6 +19,11 @@ from app.models.analytics import (
     DimDate,
     DimDatasetVersion,
     DimModel,
+    DimStudent,
+    EtlBatchLog,
+    FactCashTransaction,
+    FactEnrollment,
+    FactLearningDaily,
     DimSkill,
     DimStudent,
     EtlBatchLog,
@@ -52,6 +57,10 @@ def analytics_db_session():
             DimModel.__table__,
             DimDatasetVersion.__table__,
             BridgeCourseCategory.__table__,
+            FactCashTransaction.__table__,
+            FactEnrollment.__table__,
+            FactLearningDaily.__table__,
+            FactRecommendationEvent.__table__,
             DimSkill.__table__,
             BridgeCourseSkill.__table__,
             FactCashTransaction.__table__,
@@ -87,6 +96,10 @@ def test_analytics_tables_created_successfully(analytics_db_session):
         "dim_model",
         "dim_dataset_version",
         "bridge_course_category",
+        "fact_cash_transaction",
+        "fact_enrollment",
+        "fact_learning_daily",
+        "fact_recommendation_event",
         "dim_skill",
         "bridge_course_skill",
         "fact_cash_transaction",
@@ -465,7 +478,6 @@ def test_fact_recommendation_event_metrics(analytics_db_session):
     assert saved.impression_count == 1
     assert saved.click_count == 1
     assert saved.enrollment_count == 1
-
 
 def test_bi_sources_are_keyed_and_keep_only_anonymized_view_identity(analytics_db_session):
     view_columns = {column.name for column in FactCourseViewEvent.__table__.columns}

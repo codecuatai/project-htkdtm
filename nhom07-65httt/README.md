@@ -37,6 +37,8 @@ Superset ────> PostgreSQL analytics (analytics_ro: SELECT only)
 | **Backend API** | `src/backend/` | FastAPI, SQLAlchemy (Async), Alembic, Pydantic v2, Redis Cache, `slowapi` | `8000` |
 | **AI Service** | `src/ai/` | FastAPI, luồng RAG đa bước bằng `asyncio` (`GraphState`), Gemini LLM, `all-MiniLM-L6-v2`, Qdrant | `8001` *(nội bộ Compose)* |
 | **Worker** | `src/worker/` | Celery, Redis Broker, PyMuPDF (`fitz`), `pdfplumber`, FFmpeg, Whisper, Tesseract OCR | — |
+| **Hạ tầng & phân tích** | `src/compose.yaml`, `src/superset/` | PostgreSQL 14, Redis 7, Qdrant, MinIO, Apache Superset 6.1 | `5432`, `6379`, `6333`, `9000` / `9001`, Superset `8088` |
+=======
 | **BI** | `src/superset/` | Apache Superset 6.1.0, kết nối PostgreSQL qua role `analytics_ro` chỉ đọc | `8088` |
 | **Hạ tầng** | `src/compose.yaml` | PostgreSQL 14 (`postgres:14-alpine`), Redis 7 (`redis:7-alpine`), Qdrant (`v1.12.5`), MinIO | `5432`, `6379`, `6333`, `9000` / `9001` |
 
@@ -88,16 +90,20 @@ cd nhom07-65httt/src
 Copy-Item .env.example .env
 ```
 
-Mở tệp `src/.env` và cập nhật **bắt buộc** toàn bộ các giá trị `CHANGE_ME_*` sau:
+Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng các giá trị riêng, ngẫu nhiên trước khi chạy bất kỳ lệnh Compose nào. Các giá trị thật chỉ nằm trong `.env` cục bộ; không commit hoặc gửi chúng lên GitHub.
 
 | Biến môi trường | Yêu cầu | Ghi chú đồng bộ |
 |---|---|---|
-| `DB_PASSWORD` | Mật khẩu PostgreSQL | Phải khớp với mật khẩu trong `DATABASE_URL` |
+| `DB_PASSWORD` | Mật khẩu PostgreSQL | Nên dùng chuỗi hex để an toàn khi tạo connection URI |
 | `MINIO_ROOT_USER` | Tên người dùng gốc MinIO | Khớp với `MINIO_ACCESS_KEY` trong cấu hình Docker |
 | `MINIO_ROOT_PASSWORD` | Mật khẩu gốc MinIO | Khớp với `MINIO_SECRET_KEY` trong cấu hình Docker |
 | `SECRET_KEY` | Chuỗi bí mật JWT (tối thiểu **32 ký tự**) | Không dùng các chuỗi mặc định yếu (`changeme`, `secret`...) |
 | `AI_KEY_ENCRYPTION_KEY` | Khóa mã hóa khóa AI (tối thiểu 32 byte hex hoặc Fernet key) | Dùng mã hóa API key lưu trong bảng AI Key Vault |
 | `INTERNAL_API_KEY` | Khóa xác thực nội bộ (tối thiểu **16 ký tự**) | Dùng cho header `X-Internal-API-Key` tới `ai/` |
+| `ANALYTICS_RO_PASSWORD` | Mật khẩu PostgreSQL của Superset | Dùng chuỗi hex; cùng giá trị được dùng trong URI kết nối `Analytics` |
+| `SUPERSET_SECRET_KEY` | Khóa ký phiên Superset | Sinh giá trị ngẫu nhiên riêng, tối thiểu 32 byte |
+| `SUPERSET_ADMIN_PASSWORD` | Mật khẩu đăng nhập Superset | Sinh mật khẩu mạnh; `SUPERSET_ADMIN_USER` mặc định là `admin` |
+=======
 | `ANALYTICS_RO_PASSWORD` | Mật khẩu riêng cho `analytics_ro` | Dùng chuỗi ngẫu nhiên; không dùng lại `DB_PASSWORD` |
 | `SUPERSET_SECRET_KEY` | Secret key ngẫu nhiên, dài và riêng cho Superset | Bắt buộc để mã hóa metadata Superset |
 | `SUPERSET_ADMIN_PASSWORD` | Mật khẩu riêng cho Superset admin | Không dùng lại mật khẩu ứng dụng |
@@ -108,10 +114,13 @@ Mở tệp `src/.env` và cập nhật **bắt buộc** toàn bộ các giá tr�
 - **Thanh toán & Email:** `VNPAY_*`, `MOMO_*`, `SMTP_*`.
 - **Khởi tạo tài khoản Admin:** `ADMIN_PASSWORD` (sử dụng khi chạy script `app.core.init_db`).
 
-Có thể tạo nhanh các khóa bí mật bằng Docker:
+Tạo nhanh các giá trị ngẫu nhiên bằng Docker rồi chép chúng vào các dòng tương ứng trong `.env` (giữ `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` đồng bộ với cặp `MINIO_ROOT_*` nếu chạy ứng dụng ngoài Compose):
 ```powershell
+docker run --rm python:3.11-alpine python -c "import secrets; u='minio-'+secrets.token_hex(8); p=secrets.token_urlsafe(32); print('DB_PASSWORD='+secrets.token_hex(32)); print('MINIO_ROOT_USER='+u); print('MINIO_ROOT_PASSWORD='+p); print('MINIO_ACCESS_KEY='+u); print('MINIO_SECRET_KEY='+p); print('SECRET_KEY='+secrets.token_hex(32)); print('AI_KEY_ENCRYPTION_KEY='+secrets.token_hex(32)); print('INTERNAL_API_KEY='+secrets.token_hex(16)); print('ANALYTICS_RO_PASSWORD='+secrets.token_hex(32)); print('SUPERSET_SECRET_KEY='+secrets.token_hex(32)); print('SUPERSET_ADMIN_PASSWORD='+secrets.token_urlsafe(32))"
+=======
 docker run --rm python:3.11-alpine python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32)); print('INTERNAL_API_KEY=' + secrets.token_hex(16)); print('AI_KEY_ENCRYPTION_KEY=' + secrets.token_hex(32)); print('ANALYTICS_RO_PASSWORD=' + secrets.token_hex(32)); print('SUPERSET_SECRET_KEY=' + secrets.token_hex(48)); print('SUPERSET_ADMIN_PASSWORD=' + secrets.token_urlsafe(24))"
 ```
+Giữ `DB_PASSWORD` đồng nhất với mật khẩu trong `DATABASE_URL`. `ADMIN_PASSWORD` chỉ cần đặt nếu chạy bước khởi tạo tài khoản quản trị tùy chọn.
 
 ---
 
@@ -119,12 +128,20 @@ docker run --rm python:3.11-alpine python -c "import secrets; print('SECRET_KEY=
 
 Từ thư mục `nhom07-65httt/src/`:
 
-```bash
-# Build image và khởi chạy toàn bộ cụm
-docker compose up -d --build
+```powershell
+# Trong PowerShell: xác nhận đã thay mọi placeholder trước khi chạy Compose.
+if (Select-String -Path .env -Pattern 'CHANGE_ME') { throw 'Thay mọi giá trị CHANGE_ME trong .env trước khi tiếp tục.' }
+docker compose config --quiet
 
-# Khởi tạo hoặc cập nhật các bảng PostgreSQL
-docker compose --profile tools run --rm migrate
+# Khởi động PostgreSQL
+docker compose up -d db
+
+# Khởi tạo hoặc cập nhật schema trước khi chạy các service phụ thuộc vào Analytics
+docker compose --profile tools run --build --rm migrate
+
+# Build image và khởi chạy toàn bộ cụm. analytics-grants chờ migration,
+# sau đó Superset tự đăng ký kết nối PostgreSQL Analytics chỉ đọc.
+docker compose up -d --build
 
 # Khởi động Superset cùng user analytics_ro và ba dashboard BI
 docker compose --profile bi up -d --build superset
@@ -133,8 +150,13 @@ docker compose --profile bi up -d --build superset
 docker compose ps
 ```
 
-Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi. Superset chờ migration tạo các BI view; hãy chạy migration trước khi bật profile `bi`.
+Compose tự tạo role PostgreSQL `analytics_ro` với quyền `SELECT` trên schema `analytics`, sau đó đăng ký database `Analytics` trong Superset bằng role này. Superset dùng SQLite volume riêng cho metadata; thông tin kết nối nguồn không cấp quyền ghi vào PostgreSQL nghiệp vụ.
 
+Các named volume như `pgdata` và `superset_home` được Docker lưu ngoài repository; Docker build cache và log container cũng không được commit lên Git. `docker compose down` giữ dữ liệu, còn `docker compose down -v` xóa các volume và dữ liệu bên trong.
+
+Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi.
+=======
+Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi. Superset chờ migration tạo các BI view; hãy chạy migration trước khi bật profile `bi`.
 ### Khởi Tạo Dữ Liệu Ban Đầu (Tùy Chọn)
 
 ```bash
@@ -148,17 +170,22 @@ docker compose exec -e ADMIN_PASSWORD="<MatKhauAdminManh>" api python -m app.cor
 ### Địa Chỉ Truy Cập Mặc Định
 
 - **Giao diện Web (Next.js):** `http://localhost:3000`
+- **Apache Superset:** `http://localhost:8088` *(đăng nhập bằng `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD`)*
 - **Tài liệu Backend API (Swagger UI):** `http://localhost:8000/docs`
 - **Tài liệu Backend API (ReDoc):** `http://localhost:8000/redoc`
 - **Kiểm tra sức khỏe API Gateway:** `http://localhost:8000/health/ready`
 - **MinIO Console:** `http://localhost:9001` *(đăng nhập bằng `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`)*
 - **Apache Superset:** `http://localhost:8088` *(đăng nhập bằng `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD`)*
 
-Nếu đã đổi `WEB_HOST_PORT` hoặc `API_HOST_PORT`, thay cổng trong các địa chỉ trên bằng giá trị tương ứng trong `src/.env`.
+Trong Superset, database `Analytics` được đăng ký tự động. Tạo dataset từ các bảng fact trong schema `analytics`; view `v_superset_etl_status` hiển thị nhãn `REAL`/`SANDBOX`/`DEMO`, trạng thái batch gần nhất và thời điểm refresh thành công gần nhất. `dim_student` chỉ lưu mã HMAC, không chứa tên hoặc email học viên.
+
+Nếu đã đổi `WEB_HOST_PORT`, `API_HOST_PORT` hoặc `SUPERSET_HOST_PORT`, thay cổng trong các địa chỉ trên bằng giá trị tương ứng trong `src/.env`.
 
 ### Các Lệnh Vận Hành Hữu Ích
 
 ```bash
+# Theo dõi log của các dịch vụ ứng dụng
+=======
 # Theo dõi log của các dịch vụ ứng dụng và BI
 docker compose logs -f api ai worker web superset analytics-grants
 

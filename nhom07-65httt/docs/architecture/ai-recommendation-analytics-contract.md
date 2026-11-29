@@ -204,7 +204,27 @@ kỹ năng.
 | `prerequisite_course_ids` | mảng course ID | Có | Mapping đã chuẩn hóa từ `CoursePrerequisites`; `[]` là đã xác minh không có tiên quyết, `null`/thiếu mapping là chưa biết. |
 | `offer_type` | `INTERNAL` / `EXTERNAL_REFERENCE` | Không | Phân biệt khóa nội bộ và khóa tham khảo ngoài. |
 | `approval_status` | enum trạng thái | Không | Chỉ `approved` được đưa vào tập ứng viên. |
+
+| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Không | Chỉ `approved_candidate` và snapshot thuộc version `published` được xét tiếp. |
+=======
 | `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
+| `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
+| `snapshot_hash` | SHA-256 string | Không | Hash canonical của các feature đã chuẩn hóa, dùng xác minh input/version; không thay thế `dataset_version_id`. |
+
+Mỗi object trong `direct_skills`/`inferred_skills` có hợp đồng:
+
+| Trường | Kiểu / bắt buộc | Có thể `null`? | Quy tắc |
+|---|---|---:|---|
+| `skill_id` | string taxonomy ID | Không | ID phải tồn tại trong taxonomy version của snapshot. |
+| `source` | string | Không | Nguồn/provenance của ánh xạ; không để trống hoặc tự tạo. |
+| `confidence` | số `[0,1]` | Có | `null` nếu nguồn không cung cấp hoặc chưa tính. |
+| `review_status` | `pending_review`, `approved`, `rejected` | Không | Chỉ feature đã duyệt mới được dùng làm candidate input; giá trị gốc được giữ để audit. |
+
+`prerequisite_skill_ids` và `prerequisite_course_ids` dùng cùng quy ước danh sách:
+`null` là chưa biết; `[]` là đã kiểm tra và không có prerequisite.
+=======
+| `quality_status` | `approved_candidate`, `needs_review`, `rejected` | Có | Chỉ `approved_candidate` cùng `approval_status = approved` được đưa vào tập ứng viên; thiếu trạng thái cũng fail-closed và phát cảnh báo. |
+
 
 | `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
 
