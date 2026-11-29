@@ -1,8 +1,6 @@
 from pathlib import Path
 from typing import Sequence
 
-import pytest
-
 from src.recommendations.candidate_filter import (
     CourseCandidate,
     StudentProfile,
