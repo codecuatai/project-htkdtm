@@ -1,346 +1,688 @@
-# Hợp đồng feature AI gợi ý và kiến trúc dữ liệu
+# Hợp đồng dữ liệu AI gợi ý & vùng Analytics
 
-> **Trạng thái:** đề xuất kỹ thuật để Tài, Huy và nhóm rà soát; chưa có bằng
-> chứng xác nhận đồng thuận. Đây là đặc tả, không khẳng định các ranker,
-> registry dataset hay kho `analytics` đã được triển khai trên nhánh này.
+> Phạm vi: đặc tả đầu vào dùng chung cho `M0/M1/M2`, luồng OLTP/Crawl tới AI và
+> Data Warehouse (DW), cùng grain và cấu trúc Star Schema đề xuất.
 >
-> **Phạm vi:** nguồn dữ liệu khóa học, payload dùng chung cho M0/M1/M2, cách
-> xử lý giá trị thiếu, luồng OLTP/Crawl tới AI và DW. Thiết kế Star Schema chi
-> tiết ở [star-schema-design.md](./star-schema-design.md).
+> Trạng thái: **Bản đề xuất để Tài, Huy và nhóm xác nhận**. Tài liệu này chưa
+> chứng minh các thành viên đã thống nhất. Các bảng SmartEdu mới được ghi rõ là
+> thiết kế mục tiêu; không giả định chúng đã tồn tại trong database hiện tại.
 
-## 1. Sự thật đã kiểm tra trong repository
+## 1. Cơ sở và phạm vi triển khai
 
-| Thành phần | Hiện có | Chưa có / giới hạn |
+Hợp đồng này dựa trên:
+
+- Danh sách trường Crawl hiện tại: `id`, `title`, `url`, `price_vnd`,
+  `original_price_vnd`, `categories`, `category_slugs`, `image_url`,
+  `crawled_at`; `description`, `date_published`, `date_modified` chỉ có thể có
+  khi chạy chế độ lấy chi tiết. Xem [README dữ liệu Crawl](../../data/README.md).
+- Kế hoạch mở rộng dữ liệu nguồn gồm `provider`, `language`, `level`, `skills`,
+  `prerequisites`, `duration_minutes`, `price_amount`, `price_currency`,
+  `direct_skills`, `inferred_skills`, `offer_type`, trạng thái chất lượng và
+  phát hành `dataset_version`. Các trường này là mục tiêu của pipeline Huy,
+  chưa phải cam kết rằng chúng đã được triển khai.
+- OLTP hiện có: `courses`, `categories`, `users`, `enrollments`, `payments`,
+  `material_progress`, `lesson_progress`, `quiz_attempts`. Ví dụ:
+  [Course](../../src/backend/app/models/course.py),
+  [Enrollment](../../src/backend/app/models/enrollment.py),
+  [Payment](../../src/backend/app/models/payment.py).
+- Hồ sơ học tập, kỹ năng, tiên quyết, đơn hàng, hoàn tiền, `LearningEvents`
+  và `DatasetVersions` vẫn là các bảng trong kế hoạch mở rộng chưa được đăng
+  ký trong [models/__init__.py](../../src/backend/app/models/__init__.py).
+  `RecommendationRuns`, `RecommendationItems` và `ModelEvaluations` đã có
+  model/migration; hai bảng đầu lưu snapshot gợi ý, bảng đánh giá lưu kết quả
+  test set, ablation, benchmark và metadata tái lập.
+
+Tài liệu phân biệt rõ phần đã có schema/lưu vết với các bảng mở rộng chưa triển
+khai; việc tạo bảng không có nghĩa đã có dữ liệu lịch sử hoặc luồng gợi ý online.
+
+### 1.1. Hợp đồng phát hành `DatasetVersions` (đề xuất)
+
+`DatasetVersions` là metadata bất biến của một lần phát hành; dữ liệu khóa cụ
+thể nằm trong `CourseSnapshots` và các bảng liên kết skill/category. Không sửa
+snapshot của version đã phát hành: thay đổi dữ liệu phải tạo version mới. Tên
+bảng/field dưới đây là hợp đồng đề xuất để Tài và Huy đối chiếu trước khi tạo
+model/Alembic migration.
+
+| Thực thể | Trường đề xuất | Bắt buộc sau phát hành | Quy tắc |
+|---|---|---:|---|
+| `DatasetVersions` | `id` UUID PK, `version` string UNIQUE, `status`, `is_active`, `created_at`, `published_at`, `created_by`, `approved_by`, `approved_at`, `record_count`, `manifest_sha256`, `schema_version`, `change_summary` | `id`, `version`, `status`, `is_active`, `published_at`, `approved_by`, `approved_at`, `record_count`, `manifest_sha256`, `schema_version` | `status` tối thiểu `draft`, `published`, `retired`; chỉ version `published` được đọc bởi AI. `is_active` không thay thế `version` cố định của một request. Phải có ràng buộc bảo đảm tối đa một version active nếu nghiệp vụ cần con trỏ `current`. |
+| `CourseSnapshots` | `id` UUID PK, `dataset_version_id` FK, `source_name`, `source_course_id`, `canonical_url`, `title`, `description`, `provider`, `language`, `level`, `price_amount`, `price_currency`, `duration_minutes`, `required_hours_per_week`, `offer_type`, `quality_status`, `quality_flags`, `approval_status`, `captured_at`, `snapshot_hash` | khóa, version, nguồn/định danh nguồn, `title`, `offer_type`, trạng thái duyệt/chất lượng, `captured_at`, `snapshot_hash` | Unique đề xuất `(dataset_version_id, source_name, source_course_id)`; chỉ snapshot được duyệt và version đã phát hành cấp cho mô hình. `required_hours_per_week` phải là tải học/tuần có nguồn; không suy ra trực tiếp từ tổng `duration_minutes`. |
+| `CourseSnapshotSkills` | `course_snapshot_id` FK, `skill_id` FK, `skill_origin`, `confidence`, `review_status` | khóa hai phía, `skill_origin` | `skill_origin` phân biệt `direct` và `inferred`; unique `(course_snapshot_id, skill_id, skill_origin)`. |
+| `CourseSnapshotCategories` | `course_snapshot_id` FK, `category_id` FK, `source_category_label` | khóa hai phía | Bảng liên kết để không nhét danh sách nhiều giá trị vào một cột và tránh nhân dòng Fact khi join. |
+
+`approved_by` tham chiếu actor quản trị theo cơ chế RBAC của OLTP; `created_by`
+và người duyệt có thể là cùng người chỉ khi chính sách nhóm cho phép. Bản ghi
+`EXTERNAL_REFERENCE` là dữ liệu tham khảo, không trở thành mặt hàng nội bộ được
+bán. Những bản ghi thiếu trường tùy chọn vẫn có thể được duyệt nếu quality gate
+cho phép; giá/thời lượng thiếu phải lưu `null`.
+
+Enum đề xuất cần dùng thống nhất giữa API, snapshot và quản trị:
+
+- `DatasetVersions.status`: `draft`, `published`, `retired`;
+- `CourseSnapshots.quality_status`: `approved_candidate`, `needs_review`,
+  `rejected` (đánh giá tự động chất lượng);
+- `CourseSnapshots.approval_status`: `pending_review`, `approved`, `rejected`
+  (quyết định duyệt của người có quyền);
+- `offer_type`: `INTERNAL`, `EXTERNAL_REFERENCE`.
+
+`approved_candidate` không đồng nghĩa `approved`: chỉ `quality_status =
+approved_candidate AND approval_status = approved` trong version `published`
+mới đủ điều kiện cấp cho recommender. Không cho phép trạng thái không nhận diện
+lọt qua mặc định.
+
+### 1.2. Phân biệt hiện trạng và thiết kế mục tiêu
+
+- Từ điển dữ liệu chuẩn hóa cho phép nhiều trường tùy chọn là `null`, nhưng
+  pipeline hiện tại chỉ phát hành bản ghi khi `description`, `skills` và
+  `level` có giá trị, `quality_status = approved_candidate`, không còn
+  `quality_flags` và `duplicate_status = unique`. `quality_check.py` đánh dấu
+  thiếu description/skills/level là `needs_review`; `release.py` kiểm tra lại
+  các điều kiện này. Vì vậy, nullable trong schema không đồng nghĩa bản ghi
+  thiếu trường đủ điều kiện vào release. Muốn nới quality gate cần được Huy và
+  nhóm chốt trước; không tự thay đổi điều kiện phát hành trong hợp đồng này.
+- Release hiện là artifact theo file (`courses.jsonl`, `courses.csv`,
+  `metadata.json`), chưa phải bảng PostgreSQL `DatasetVersions`/
+  `CourseSnapshots`. Pipeline hiện cũng chưa có trường `approval_status` cho
+  quyết định duyệt thủ công độc lập với `quality_status`; phần này là thiết kế
+  mục tiêu theo phân công nhóm.
+- Repository hiện có `M0`, `M1`, `M2`, candidate filter, bộ dựng explanation
+  có nguồn và bảng lưu `RecommendationRuns`/`RecommendationItems`. Backend có
+  endpoint nội bộ nhận trace tại `POST /api/v1/recommendations/runs`. Chưa có
+  online recommender orchestrator gọi các ranker rồi gửi trace, cũng chưa có
+  các bảng `DatasetVersions`/`CourseSnapshots` hay schema `analytics`; không
+  được xem endpoint lưu trace là bằng chứng ranking production đã chạy.
+
+## 2. Nguyên tắc hợp đồng
+
+1. Dùng `snake_case`, UUID cho khóa định danh nội bộ và thời gian ISO-8601 UTC.
+   Giá khóa lưu dạng số chính xác (`NUMERIC`/`Decimal`) kèm currency; không dùng
+   binary float để tính tiền. Fact giao dịch DW chuẩn hóa sang minor unit integer.
+2. `null` nghĩa là **không biết/không được cung cấp**; không đổi `null` thành
+   `0`, chuỗi rỗng, `BEGINNER`, hoặc giá trị mặc định suy đoán.
+3. Với danh sách: `null` nghĩa là chưa biết/chưa nạp; `[]` nghĩa là đã biết và
+   danh sách hiện rỗng. Không đồng nhất hai trạng thái này.
+4. Chỉ dữ liệu khóa đã duyệt trong đúng `dataset_version` được cấp cho
+   recommender. Không đưa dữ liệu `raw`/`staging` hoặc bản bị từ chối vào tập
+   ứng viên.
+5. Cả `M0`, `M1`, `M2` nhận cùng hồ sơ, phiên bản dữ liệu và tập ứng viên sau
+   lọc cứng. Khác biệt giữa mô hình chỉ nằm ở cách xếp hạng.
+6. Ghi lại `model_version`, `dataset_version`, dấu thời gian và các thành phần
+   điểm để tái lập kết quả; không đưa thông tin nhận dạng trực tiếp vào DW.
+
+## 3. Hợp đồng đầu vào Recommender
+
+### 3.1. Hồ sơ học viên và ràng buộc truy vấn
+
+Đây là hợp đồng chuẩn hóa đề xuất giữa API Backend và AI. Backend chịu trách
+nhiệm xác thực quyền sở hữu `student_id`; hồ sơ offline dùng `learner_key` giả
+danh thay cho UUID người dùng.
+
+| Trường | Kiểu / bắt buộc | Có thể `null`? | Nguồn và quy tắc |
+|---|---|---:|---|
+| `request_id` | UUID, bắt buộc | Không | ID duy nhất cho lượt yêu cầu; dùng đối chiếu log. |
+| `student_id` | UUID, bắt buộc với request online | Không | `users.id`; chỉ truyền nội bộ qua Backend-AI. Không xuất thẳng sang DW. |
+| `learner_key` | string, chỉ dùng offline | Có | Mã giả danh cho dữ liệu đánh giá; không đồng thời cần `student_id`. |
+| `dataset_version_id` | UUID hoặc version key, bắt buộc | Không | Phiên bản đã phát hành; phải cố định cho toàn bộ lượt xếp hạng. |
+| `profile.goals` | mảng `{goal_id, label?}` | Có | Mục tiêu nghề nghiệp từ hồ sơ/taxonomy; `null` khi chưa khai báo. |
+| `profile.current_skills` | mảng skill object | Có | Kỹ năng đã có từ hồ sơ hoặc intake; mỗi phần tử theo cấu trúc bên dưới. |
+| `profile.target_level` | enum `BEGINNER`, `INTERMEDIATE`, `ADVANCED` | Có | Cấp độ do người học khai báo hoặc quy đổi theo intake; lưu nguồn riêng. |
+| `profile.level_source` | enum `self_report`, `intake_test`, `null` | Có | Không suy ra nguồn khi thiếu dữ liệu. |
+| `constraints.allowed_offer_types` | mảng `INTERNAL` / `EXTERNAL_REFERENCE` | Có | `null` thì bỏ riêng lọc loại khóa và cảnh báo; `[]` nghĩa là không cho phép loại nào. |
+| `constraints.max_budget_amount` | decimal/integer | Có | Ngân sách tối đa; `null` thì bỏ lọc ngân sách, không phải miễn phí. |
+| `constraints.currency` | ISO 4217 | Có | Bắt buộc nếu ngân sách có giá trị; chưa xác định thì `null`. |
+| `constraints.available_hours_per_week` | số dương | Có | `null` thì không áp dụng lọc theo quỹ thời gian. |
+| `constraints.exclude_enrolled_or_completed` | boolean | Không | Giá trị do Backend cung cấp theo chính sách; trạng thái ghi danh lấy từ OLTP. |
+| `constraints.exclude_course_ids` | mảng UUID | Có | Khóa bị loại bởi người dùng/chính sách; `null` là chưa biết, `[]` là không có. |
+| `constraints.purchased_course_ids` | mảng course ID | Có | Khóa đã mua; `null` là chưa biết, `[]` là đã xác minh chưa mua khóa nào. |
+| `constraints.enrolled_course_ids` | mảng course ID | Có | Đọc khi `exclude_enrolled_or_completed=true`; `null` là chưa biết, không đồng nghĩa danh sách rỗng. |
+| `constraints.completed_course_ids` | mảng course ID | Có | Lịch sử hoàn thành dùng để xác minh `CoursePrerequisites`; `null` khi chưa biết, `[]` khi đã xác minh chưa hoàn thành khóa nào. |
+| `top_k` | số nguyên dương | Không | Số kết quả tối đa. |
+| `model` | `M0`, `M1`, hoặc `M2` | Không | Cho phép chọn mô hình để đánh giá/demo. |
+
+`current_skills` dùng cấu trúc:
+
+| Trường | Kiểu / bắt buộc | Có thể `null`? | Quy tắc |
+|---|---|---:|---|
+| `skill_id` | string | Không | ID ổn định trong taxonomy chung. |
+| `proficiency` | enum hoặc số đã chuẩn hóa `[0,1]` | Có | `null` nếu chưa đo; không tự gán mức trung bình. |
+| `source` | `self_report`, `intake_test`, `verified`, `null` | Có | Phân biệt kỹ năng tự khai báo với kết quả kiểm tra/xác minh. |
+| `confidence` | số `[0,1]` | Có | Độ tin cậy của ánh xạ/đánh giá; `null` nếu chưa có. |
+
+### Ánh xạ trường từ nguồn nghiệp vụ và dataset
+
+| Feature/hành vi | Nguồn ưu tiên | Quy tắc dựng input |
 |---|---|---|
-| Dataset khóa ngoài | `data/pipeline/normalize.py` chuẩn hóa record theo từ điển; `release.py` tạo `courses.jsonl`, `courses.csv` và `metadata.json` trong thư mục release. | `DatasetVersions` không phải bảng OLTP; release chưa nạp database, `db-load` hiện là mô phỏng. Không có UUID version hoặc manifest hash trong metadata. |
-| Cổng release | Yêu cầu `course_id`, `source_name`, `source_course_id`, `title`, `canonical_url`, `offer_type`, `quality_status`; thêm `description`, `skills`, `level`; quality status phải `approved_candidate`, không còn `quality_flags`, `duplicate_status=unique`. | `approved_candidate` là cổng chất lượng tự động, **không đồng nghĩa** quyết định duyệt nghiệp vụ của quản trị viên. Metadata `reviewer` không thay thế `approval_status`/audit duyệt. |
-| OLTP | Có `courses`, `categories`, `users`, `enrollments`, `payments`, `material_progress`, `lesson_progress`, `quiz_attempts`. | Chưa có model hồ sơ chứa goals, kỹ năng hiện có, ngân sách, thời gian học tuần; chưa có bảng prerequisite hoặc registry recommendation/evaluation. |
-| Bộ lọc ứng viên | `candidate_filter.py` có `StudentProfile`, `CourseCandidate`, `filter_candidates()` và kiểm thử. | Chưa có API adapter, feature builder hay ranker M0/M1/M2 trong nhánh này. Hàm bộ lọc không quản lý version dataset hoặc chất lượng snapshot. |
-| Vùng phân tích | Chưa có migration/model/schema `analytics` trên nhánh `feature/ai-data-analytics`. | Star Schema bên dưới là thiết kế mục tiêu; không dùng nội dung này làm bằng chứng đã triển khai ETL/DW. |
+| Mục tiêu nghề nghiệp | Mục tiêu đã xác nhận từ `StudentProfiles`/`CareerGoals` (bảng kế hoạch) | Chỉ gửi mục tiêu đang hiệu lực; chưa khai báo thì `goals: null`, không đoán từ ngành học. |
+| Kỹ năng hiện có | `StudentSkills` (kế hoạch), gắn taxonomy `Skills`; nguồn có thể là tự khai báo hoặc intake test | Giữ `skill_id`, mức độ, `source`, `confidence`; không trộn kỹ năng mục tiêu của khóa vào kỹ năng đã đạt. |
+| Cấp độ | Hồ sơ/intake test đã xác nhận | Gửi cùng `level_source`; không có dữ liệu thì `null`. |
+| Ngân sách và giờ học | `StudentProfiles` (kế hoạch) | Chỉ lọc theo giá/thời lượng khi cả giá trị hồ sơ và dữ liệu khóa cần thiết đều có; trường thiếu sinh warning. |
+| Đã mua/đã học | `enrollments` hiện có (`student_id`, `course_id`, `status`, `completed_at`) và lịch sử đơn/thanh toán nếu được triển khai | Backend dựng danh sách loại trừ theo định nghĩa trạng thái đã chốt; không dựa vào `view_count` để kết luận đã học. |
+| Metadata khóa nội bộ | `courses` hiện có (`id`, `title`, `description`, `price_vnd`, `status`, `level`, `language`, `category_id`, `tags`) | Chỉ dùng trạng thái publish/approval hợp lệ sau khi Tài thống nhất mapping giữa `status` hiện tại và `approval_status` mới. |
+| Metadata khóa Crawl | `CourseSnapshots` thuộc `DatasetVersions` đã phát hành (kế hoạch) | Chọn đúng version trong request; giữ `null` theo snapshot; khóa ngoài luôn `EXTERNAL_REFERENCE`. |
+| Danh mục | `categories` hiện có cho OLTP; taxonomy/danh mục nguồn trong snapshot | Ánh xạ qua ID chuẩn; không nối danh sách category trực tiếp vào Fact. |
+| Kỹ năng mục tiêu/tiên quyết khóa | `CourseSkills`, `CoursePrerequisites`, `Skills`, `SkillPrerequisites` (kế hoạch) | Phân biệt skill đầu ra và prerequisite; chỉ dùng taxonomy/version đã duyệt. |
+| Thuộc tính thanh toán/ghi danh | `payments` hiện có (`amount_vnd`, `payment_status`, `paid_at`) và `enrollments` | Chỉ giao dịch xác nhận mới tính doanh thu; hợp đồng đơn/hoàn tiền tương lai phải giữ liên kết đến order item/payment. |
+| Tiến độ học | `material_progress`, `lesson_progress`, `quiz_attempts` hiện có; `LearningEvents` là kế hoạch | Nguồn hiện tại phù hợp snapshot tiến độ; phân tích hoạt động theo ngày cần sự kiện có timestamp hoặc quy tắc attribution được chốt. |
 
-Nguồn kiểm tra: [từ điển dataset](../../data/data/schema_dictionary.md),
-[release pipeline](../../data/pipeline/release.py),
-[normalizer](../../data/pipeline/normalize.py),
-[Course](../../src/backend/app/models/course.py),
-[Payment](../../src/backend/app/models/payment.py),
-[Enrollment](../../src/backend/app/models/enrollment.py) và
-[candidate filter](../../src/ai/src/recommendations/candidate_filter.py).
+### 3.2. Bản ghi khóa học được cấp cho mô hình
 
-## 2. Nguyên tắc giá trị thiếu và kiểm duyệt
+Một bản ghi ứng viên gồm trường nguồn đã được chuẩn hóa và kiểm duyệt. Trường
+không có trong nguồn phải giữ `null`; không tự điền giá, thời lượng, cấp độ hay
+kỹ năng.
 
-- `null` = chưa biết/chưa truy vấn/chưa được cung cấp; `[]` = đã kiểm tra và
-  danh sách rỗng; `0` chỉ là giá trị số thực được nguồn xác nhận.
-- Chuỗi trắng và sentinel `"NULL"`, `"None"`, `"N/A"` được chuẩn hóa thành
-  `null`; trim chuỗi, chuẩn hóa mã enum/tiền tệ; parse số và thời gian có kiểm
-  tra, không ép kiểu ngầm.
-- Không suy diễn kỹ năng từ `courses.tags`, mức độ từ tiêu đề, workload tuần từ
-  tổng thời lượng, popularity từ rating, hoặc trạng thái duyệt từ việc bản ghi
-  đã tồn tại.
-- Tách `quality_status` (kết quả kiểm tra dữ liệu) khỏi
-  `approval_status` (quyết định nghiệp vụ). Ứng viên chỉ được phép vào catalog
-  sau khi cả hai điều kiện đáp ứng chính sách đã chốt; không map
-  `approved_candidate` thành `approved`.
-- Không gửi `users.id`, tên, email, token hoặc dữ liệu hồ sơ thô cho ranker.
-  Nếu cần nối telemetry, dùng mã giả danh HMAC do Backend tạo; secret không nằm
-  trong payload, log hoặc DW.
-- Cùng một request phải cố định `dataset_version`, `model_name` và
-  `model_version`; M0/M1/M2 nhận cùng profile đã chuẩn hóa và cùng tập ứng viên
-  qua hard filter.
+| Trường | Kiểu / bắt buộc | Có thể `null`? | Ghi chú |
+|---|---|---:|---|
+| `course_id` | UUID nội bộ hoặc khóa ổn định, bắt buộc | Không | ID dùng để nối snapshot, khóa nội bộ hoặc bản ghi external đã nhập. |
+| `dataset_version_id` | UUID/version key, bắt buộc với dữ liệu Crawl | Không | Phải khớp phiên bản trong request. |
+| `source_name` | string | Có | Nguồn Crawl; bổ sung cho bộ lọc nguồn/D1. |
+| `source_course_id` | string | Có | ID khóa ở nguồn ngoài; không thay thế `course_id`. |
+| `canonical_url` | URL | Có | URL gốc đã chuẩn hóa; bắt buộc với khóa tham khảo ngoài. |
+| `title` | string | Không | Có ở `courses.title` và bản ghi Crawl. |
+| `description` | string | Có | Có thể thiếu; mô hình văn bản không được giả định mô tả tồn tại. |
+| `provider` | string | Có | Trường mục tiêu của pipeline Crawl. |
+| `category_ids` | mảng ID | Có | Kết hợp taxonomy nội bộ và mapping danh mục nguồn nếu có. |
+| `language` | mã ngôn ngữ | Có | Chuẩn hóa BCP 47/ISO đã thống nhất; không suy đoán từ tên khóa. |
+| `level` | `BEGINNER`, `INTERMEDIATE`, `ADVANCED`, `ALL_LEVELS` | Có | Chuẩn hóa `Beginner`/`All Levels` từ nguồn sang enum; giữ `null` nếu thiếu hoặc không ánh xạ được. Không dùng `UNKNOWN` thay cho `null`. |
+| `price_amount` | số không âm | Có | `null` không có nghĩa là miễn phí. |
+| `price_currency` | ISO 4217 | Có | Bắt buộc khi `price_amount` có giá trị. |
+| `duration_minutes` | số nguyên dương | Có | Giá trị thiếu giữ `null`; chỉ dùng lọc thời gian khi có quy tắc quy đổi được nhóm chấp thuận. |
+| `required_hours_per_week` | số không âm | Có | Tải học ước tính/tuần đã được nguồn cung cấp hoặc nhóm xác nhận; không thể suy ra chỉ từ `duration_minutes`. Nếu người học có giới hạn giờ/tuần mà trường này thiếu, ứng viên bị loại vì chưa xác minh được ràng buộc. |
+| `popularity_score` | số không âm | Có | Chỉ dùng cho tie-break/fallback; nguồn và cách tính phải được nhóm chốt, không mặc định đồng nhất với rating hoặc lượt đăng ký. Thiếu dữ liệu giữ `null`. |
+| `direct_skills` | mảng skill object | Có | Kỹ năng nêu trực tiếp trên nguồn; mỗi mục gồm `skill_id`, `source`, `confidence`. |
+| `inferred_skills` | mảng skill object | Có | Kỹ năng suy luận; giữ nguồn/confidence và cờ rà soát, không gộp âm thầm vào kỹ năng trực tiếp. |
+| `prerequisite_skill_ids` | mảng skill ID | Có | Tiên quyết khóa học đã ánh xạ taxonomy; `null` là chưa rõ, không đồng nghĩa không có tiên quyết. |
+| `prerequisite_course_ids` | mảng course ID | Có | Mapping đã chuẩn hóa từ `CoursePrerequisites`; `[]` là đã xác minh không có tiên quyết, `null`/thiếu mapping là chưa biết. |
+| `offer_type` | `INTERNAL` / `EXTERNAL_REFERENCE` | Không | Phân biệt khóa nội bộ và khóa tham khảo ngoài. |
+| `approval_status` | enum trạng thái | Không | Chỉ `approved` được đưa vào tập ứng viên. |
+| `quality_flags` | mảng string | Có | Cờ thiếu trường/chất lượng; `[]` khi đã kiểm tra và không có cờ. |
 
-## 3. Hợp đồng đầu vào dùng chung (đề xuất v1)
+### 3.3. Ý nghĩa đầu vào theo mô hình
 
-Envelope JSON bên dưới là **đề xuất để tích hợp**; chưa phải API hiện hành.
-`StudentProfile` và `CourseCandidate` là dataclass cho bộ lọc, không phải
-schema HTTP và không chứa mọi feature dành cho ranker.
+| Mô hình | Sử dụng | Không được làm |
+|---|---|---|
+| `M0` — TF-IDF | `goals`, kỹ năng hồ sơ và văn bản khóa `title`, `description`, `direct_skills`, `inferred_skills` sau chuẩn hóa; cosine similarity và baseline phổ biến khi cần. | Không coi mô tả thiếu là chuỗi có nội dung; không dùng khóa chưa duyệt. |
+| `M1` — Embedding | Cùng nội dung đầu vào văn bản với `M0`, mã hóa đa ngữ; cache embedding theo `course_id` + `dataset_version_id` + model embedding version. | Không dùng embedding của version cũ cho khóa đã đổi nội dung. |
+| `M2` — Hybrid | `S` khớp ngữ nghĩa, `G` độ bao phủ kỹ năng còn thiếu, `L` mức phù hợp cấp độ; điểm `100 × (0.50×S + 0.35×G + 0.15×L)` với thành phần trong `[0,1]`. | Giá/hoa hồng không tác động tăng điểm; thiếu dữ liệu không được biến thành điểm mặc định giả. |
+
+`candidate_filter.py` chạy lọc trước khi xếp hạng. Orchestrator gọi
+`filter_candidates()` một lần rồi truyền cùng `CandidateFilterResult` cho M0,
+M1 và M2. Bộ lọc chỉ nhận `approval_status = approved`; loại khóa được so với
+`allowed_offer_types`; đã mua và `exclude_course_ids` bị loại; nếu
+`exclude_enrolled_or_completed=true`, danh sách ghi danh/hoàn thành cũng bị
+loại. Giá chỉ so sánh khi có ngân sách và cùng currency; tải học chỉ so sánh
+với `required_hours_per_week`, không suy ra từ tổng thời lượng.
+
+Nếu một trường ràng buộc tùy chọn của hồ sơ là `null`, chỉ bỏ qua bộ lọc tương
+ứng và thêm đường dẫn trường vào `missing_fields_warning`. Nếu hồ sơ có ngân
+sách/giới hạn giờ nhưng khóa thiếu giá, currency hoặc tải giờ/tuần, khóa đó bị
+loại và cảnh báo; không xem dữ liệu thiếu là miễn phí hoặc vừa thời gian.
+Trạng thái duyệt thiếu/không phải `approved` luôn bị loại.
+
+Với bộ lọc `available_hours_per_week`, chỉ so sánh với
+`required_hours_per_week` của khóa. Không coi tổng thời lượng khóa là tải học
+mỗi tuần. Nếu hồ sơ không khai báo giờ/tuần thì giữ ứng viên và phát cảnh báo;
+nếu hồ sơ có giới hạn nhưng khóa không có tải/tuần thì loại ứng viên với lý do
+thiếu dữ liệu kiểm chứng. `CoursePrerequisites` được nạp thành ánh xạ từ
+`course_id` sang danh sách khóa tiên quyết: danh sách rỗng là đã biết không có
+tiên quyết; thiếu mapping hoặc lịch sử hoàn thành của học viên khi khóa có
+tiên quyết thì fail-closed để không có vi phạm tiên quyết. Đây là ngoại lệ an
+toàn cho nguyên tắc giữ ứng viên khi thiếu trường tùy chọn của hồ sơ.
+
+Hồ sơ cold-start là hồ sơ không có mục tiêu, kỹ năng hiện tại và cấp độ mục
+tiêu. Khi cold-start hoặc ranker không trả kết quả, dùng `fallback_candidates`
+đã qua toàn bộ hard filters, sắp theo `popularity_score` giảm dần và tie-break
+bằng `course_id`. Nếu không có ứng viên hợp lệ, trả danh sách rỗng kèm
+`no_eligible_candidates`; tuyệt đối không nới trạng thái duyệt, loại khóa, sở
+hữu/ghi danh, ngân sách hay tiên quyết để tạo kết quả giả.
+
+`CandidateFilterResult` giữ cùng IDs đã lọc, thứ tự chuẩn hóa, hash, lý do loại,
+cảnh báo, dataset version và fallback pool. M0/M1/M2 nhận cùng kết quả; nếu có
+`LearnerProfile.candidate_course_ids` bổ sung thì chỉ được thu hẹp tập đã lọc,
+không thể đưa khóa bị loại trở lại. M0 evaluator cũng chạy bộ lọc và ghi warning
+cùng rejection reasons vào manifest. Các test `src/ai/tests/test_candidate_filter.py`
+kiểm tra 0 ứng viên vi phạm tiên quyết, đồng nhất tập đầu vào giữa ba ranker,
+cold-start, trường thiếu, và fallback không nới hard filter.
+
+### 3.4. Bản ghi tái lập lượt gợi ý
+
+Mỗi lượt chạy cần lưu tối thiểu:
 
 ```json
 {
-  "contract_version": "1.0",
-  "request_id": "UUID",
-  "dataset_version": "0.1.0",
-  "model_name": "M0",
-  "model_version": null,
+  "request_id": "uuid",
+  "model": "M2",
+  "model_version": "string",
+  "dataset_version_id": "uuid-or-version-key",
+  "created_at": "ISO-8601 UTC",
+  "candidate_set_hash": "string",
+  "items": [
+    {
+      "course_id": "uuid",
+      "rank": 1,
+      "score": 0.0,
+      "score_scale": "0-100",
+      "score_components": {"S": 0.0, "G": 0.0, "L": 0.0},
+      "explanation_evidence": [],
+      "warnings": []
+    }
+  ]
+}
+```
+
+`candidate_set_hash` là checksum của ID ứng viên sau lọc theo thứ tự chuẩn hóa;
+không chứa PII. `score_scale` phải khai báo thang điểm của `score`; với `M2`,
+công thức hiện được phân công cho ra thang `[0,100]`. Thang điểm đầu ra của
+`M0/M1` cần được chốt trong hợp đồng API trước khi so sánh điểm số; không được
+nhầm điểm phù hợp là xác suất thành công. Lời giải thích chỉ được dẫn từ dữ liệu
+hồ sơ/khóa hoặc cờ thiếu trường đã ghi nhận.
+
+`src/ai/src/recommendations/explanation_builder.py` tạo các `claims` có
+`source_fields` và giá trị dữ liệu kèm theo; không gọi LLM hoặc suy diễn khi
+nguồn là `null`. Kỹ năng chỉ được nêu khi skill mục tiêu chưa có trong hồ sơ và
+ID skill tồn tại trong metadata khóa. Level, tiên quyết, giá, thời lượng và
+giới hạn hồ sơ được lưu thành các fact riêng; `missing_fields_to_confirm` giữ
+các đường dẫn trường thiếu. Bộ lọc đóng dấu snapshot hồ sơ và CoursePrerequisites
+đã dùng để explanation không thể vô tình dùng một phiên bản input khác.
+
+Backend lưu profile/filter/model config snapshot và hash toàn trace trong
+`recommendation_runs`; mỗi dòng `recommendation_items` lưu rank, score/thang
+điểm, score components, phiên bản model/dataset, snapshot khóa và explanation
+JSON. `request_id` là khóa idempotency: gửi lại cùng trace không tạo bản ghi
+mới; tái sử dụng ID với nội dung khác trả HTTP 409. Trace chỉ được nhận qua
+`X-Internal-API-Key`. Không lưu tên/email học viên trong snapshot; quyền truy cập
+các trace chứa mục tiêu/kỹ năng phải theo chính sách truy cập dữ liệu người học.
+
+Ví dụ payload chuẩn dưới đây minh họa `null` khác với danh sách rỗng; ID chỉ là
+giá trị minh họa, không phải seed dữ liệu:
+
+```json
+{
+  "request_id": "00000000-0000-4000-8000-000000000001",
+  "student_id": "00000000-0000-4000-8000-000000000002",
+  "dataset_version_id": "dataset-2026-11-01",
+  "model": "M2",
   "top_k": 5,
-  "learner_key": null,
   "profile": {
     "goals": null,
-    "current_skills": null,
+    "current_skills": [],
     "target_level": null,
-    "max_budget_amount": null,
-    "budget_currency": null,
-    "available_hours_per_week": null,
-    "purchased_course_ids": null,
-    "enrolled_course_ids": null,
-    "completed_course_ids": null,
-    "allowed_offer_types": ["EXTERNAL_REFERENCE"]
+    "level_source": null
   },
-  "candidates": [
-    {
-      "course_id": "udemy:course-slug",
-      "source_name": "udemy",
-      "source_course_id": "course-slug",
-      "offer_type": "EXTERNAL_REFERENCE",
-      "approval_status": "approved",
-      "quality_status": "approved_candidate",
-      "title": "Tên khóa học",
-      "canonical_url": "https://www.udemy.com/course/course-slug/",
-      "description": "Mô tả đã được kiểm tra.",
-      "provider": null,
-      "category_ids": null,
-      "skills": ["sql"],
-      "direct_skills": ["sql"],
-      "inferred_skills": null,
-      "quality_flags": [],
-      "language": "vi",
-      "level": "BEGINNER",
-      "price_amount": null,
-      "price_currency": null,
-      "duration_minutes": null,
-      "required_hours_per_week": null,
-      "popularity_score": null,
-      "prerequisite_course_ids": []
-    }
-  ],
-  "course_prerequisites": {
-    "udemy:course-slug": []
+  "constraints": {
+    "max_budget_amount": null,
+    "currency": "VND",
+    "available_hours_per_week": null,
+    "exclude_enrolled_or_completed": true,
+    "exclude_course_ids": []
   }
 }
 ```
 
-The sample is a target-shape example, not a record currently available from the
-OLTP database. Its `approval_status: "approved"` is valid only after an audited
-business approval source is agreed and implemented; `quality_status` alone does
-not authorize a candidate.
+Trong ví dụ: hồ sơ đã biết hiện chưa có skill nào (`[]`), mục tiêu/cấp độ chưa
+được khai báo (`null`), ngân sách/giờ học chưa biết nên không áp dụng hai bộ lọc
+này. Nếu chưa biết trạng thái danh sách loại trừ thì phải gửi `null`, không gửi
+`[]`.
 
-### 3.1. Feature hồ sơ và constraint
+### 3.5. Baseline M0 TF-IDF và đánh giá offline
 
-| Trường | Kiểu chuẩn | Có thể `null`? | Mapping / cách dùng |
-|---|---|---:|---|
-| `request_id` | UUID | Không | Backend tạo cho một lần xếp hạng; không dùng làm định danh người học. |
-| `dataset_version` | string | Không | Lấy từ `metadata.json.dataset_version` của release bất biến; không phải `DatasetVersions.id`. |
-| `model_name` | `M0 \| M1 \| M2` | Không | Chọn ranker; adapter phải từ chối giá trị ngoài enum. |
-| `model_version` | string | Có | Phiên bản artifact/config thực tế; bắt buộc trước khi đưa kết quả vào đánh giá tái lập. |
-| `top_k` | integer `> 0` | Không | Giới hạn số kết quả. |
-| `learner_key` | HMAC pseudonym | Có | Chỉ khi cần telemetry/linkage; không phải `users.id`. |
-| `profile.goals` | `string[]` | Có | Goal label/ID đã chuẩn hóa; chưa có taxonomy hay nguồn hồ sơ trong OLTP. `null` không khai báo; `[]` đã xác nhận rỗng. |
-| `profile.current_skills` | `string[]` | Có | Skill ID chuẩn hóa; phù hợp kiểu `Collection[str]` của `StudentProfile`. Nguồn/proficiency chưa có model persistence. |
-| `profile.target_level` | enum cấp độ đã thống nhất | Có | Hiện dataclass là `str \| None`; thiếu dữ liệu phải để `null`. |
-| `profile.max_budget_amount` | decimal không âm | Có | `null` thì bỏ riêng lọc ngân sách; không đổi thành `0`. |
-| `profile.budget_currency` | ISO 4217 | Có | Bắt buộc nếu có ngân sách; parse tiền bằng `Decimal`. |
-| `profile.available_hours_per_week` | decimal không âm | Có | `null` thì bỏ riêng lọc workload; `0` là constraint người học đã khai báo. |
-| `profile.purchased_course_ids` | `string[]` | Có | `null` = chưa truy vấn; `[]` = đã truy vấn, không có. Nguồn dự kiến là payment thành công, cần chốt tập trạng thái nghiệp vụ. |
-| `profile.enrolled_course_ids` | `string[]` | Có | `null` = chưa truy vấn; `[]` = đã xác nhận rỗng. Nguồn dự kiến `enrollments`; mapping trạng thái phải được thống nhất. |
-| `profile.completed_course_ids` | `string[]` | Có | Dự kiến từ `enrollments.status`/`completed_at`; cần xác nhận quy tắc hoàn thành. |
-| `profile.allowed_offer_types` | mảng không rỗng `INTERNAL \| EXTERNAL_REFERENCE` | Không | Bắt buộc trong API contract. `filter_candidates` hiện mặc định cho phép cả hai khi field bị bỏ qua; adapter không được dựa vào mặc định đó. |
+Hiện thực M0 trong [tfidf_baseline.py](../../src/ai/src/recommendations/tfidf_baseline.py)
+xếp hạng `goals`, `current_skills` và `target_text` của hồ sơ so với `title`,
+`description`, `skills`, `direct_skills` và `inferred_skills` của khóa. Đây là
+đầu vào trực tiếp của baseline hiện tại, không phải toàn bộ payload API đề xuất:
+`LearnerProfile` chưa nhận `target_level`, proficiency, ngân sách, thời lượng,
+dataset version hay trạng thái duyệt; `CourseDocument` cũng chưa nhận các thuộc
+tính đó. Adapter/orchestrator phải xác thực version, chọn snapshot đã duyệt và
+áp dụng hard filters trước khi gọi ranker. `M0` chỉ giới hạn tập xếp hạng khi
+nhận `candidate_course_ids`; nếu trường này là `null`, baseline dùng toàn bộ
+catalog được nạp vào, không tự xác minh catalog đã qua lọc.
 
-`StudentProfile` hiện nhận đúng các tên `max_budget_amount`, `budget_currency`,
-`available_hours_per_week`, `goals`, `current_skills`, `target_level`,
-`purchased_course_ids`, `enrolled_course_ids`, `completed_course_ids`,
-`allowed_offer_types`. Dataclass mặc định các giá trị profile là `None`; bộ lọc
-sẽ cảnh báo nhiều trường chưa biết nhưng không tự kiểm tra quyền truy cập
-dataset hoặc hồ sơ người dùng.
+`null` và nội dung rỗng không được thay bằng văn bản giả. Vectorizer giữ Unicode,
+hạ chữ thường, dùng unigram/bigram và TF-IDF L2; cosine similarity là điểm
+`[0,1]`, không phải xác suất. Hồ sơ không có token hoặc không khớp token nào
+được xếp theo popularity giảm dần, sau đó `course_id` tăng dần; điểm cosine
+fallback vẫn là `0`.
 
-### 3.2. Feature khóa học
+Chạy đánh giá trên **toàn bộ** hồ sơ kiểm thử offline:
 
-| Trường | Kiểu chuẩn | Có thể `null`? | Nguồn / quy tắc |
-|---|---|---:|---|
-| `course_id` | string ổn định | Không | Nội bộ: UUID `courses.id` dạng string. Crawl: `course_id` chuẩn hóa như `udemy:<source_course_id>`. |
-| `source_name` | string | Không | Nội bộ: giá trị nguồn do ETL gán có kiểm soát; Crawl: trường normalized `source_name`. |
-| `source_course_id` | string | Có | Từ khóa ngoài; `null` với khóa nội bộ nếu không có ID nguồn. |
-| `canonical_url` | URL | Có | Bắt buộc với khóa Crawl đã phát hành; null với khóa nội bộ. Dùng URL canonical, không dùng tham số tracking. |
-| `offer_type` | `INTERNAL \| EXTERNAL_REFERENCE` | Không | Nội bộ/Crawl phân loại theo nguồn có cấu hình; không suy từ giá. |
-| `approval_status` | enum trạng thái | Không trong catalog eligible | Cần quyết định duyệt nghiệp vụ có nguồn audit. `courses.status` là string và không có mapping enum đã xác nhận; nếu chưa biết thì fail-closed. |
-| `quality_status` | `approved_candidate \| needs_review \| rejected` | Có ở staging | Từ pipeline quality gate. Đây không phải trạng thái duyệt nghiệp vụ. |
-| `title` | string | Không | `courses.title` hoặc normalized `title`. |
-| `provider` | string | Có | Từ `provider` nguồn; không lấy tên/PII giảng viên nếu chưa có chính sách công bố. |
-| `description` | string | Có | `courses.description` hoặc release field; không tự tạo nội dung. |
-| `category_ids` | `string[]` | Có | Nội bộ qua `courses.category_id`; Crawl labels chỉ map sang taxonomy bằng bảng ánh xạ được duyệt. |
-| `skills` | `string[]` | Có | Taxonomy ID đã chuẩn hóa; `null` chưa biết, `[]` đã biết rỗng. Pipeline release hiện loại record không có `skills`. |
-| `direct_skills` | `string[]` | Có | Kỹ năng nêu trực tiếp; giữ provenance riêng, không cộng lặp với `skills`. |
-| `inferred_skills` | `string[]` | Có | Kết quả suy luận; chỉ dùng theo confidence/review policy đã chốt. |
-| `language` | mã ngôn ngữ | Có | `courses.language` hoặc normalized `language`; chỉ giữ giá trị được nguồn xác nhận. |
-| `level` | enum chuẩn | Có | `courses.level` hoặc normalized `level`; không suy từ title. |
-| `price_amount` | decimal không âm | Có | Nội bộ `courses.price_vnd`; Crawl `price_amount`. Không quy đổi tiền tệ thiếu tỷ giá. |
-| `price_currency` | ISO 4217 | Có | `VND` cho `price_vnd`; Crawl từ `price_currency`, có thể null. Bắt buộc khi `price_amount` có giá trị. |
-| `duration_minutes` | integer không âm | Có | Crawl nếu thời lượng có thể parse rõ; chưa có trường tổng thời lượng khóa trong `Course`. |
-| `required_hours_per_week` | decimal không âm | Có | Chưa có nguồn hiện hành; không tính từ `duration_minutes`. Khi người học đặt giới hạn giờ mà workload null, bộ lọc hiện loại candidate. |
-| `popularity_score` | decimal không âm | Có | Chưa có công thức thống nhất. Không tự đồng nhất với `view_count`, `rating` hay `student_count`; null xếp sau trong fallback. |
-| `prerequisite_course_ids` | `string[]` | Có | Chưa có bảng quan hệ khóa-tiên quyết; văn bản Crawl `prerequisites` không phải ID. Bộ lọc hiện nhận quan hệ riêng ở `course_prerequisites`. |
+```powershell
+cd nhom07-65httt/src/ai
+python -m src.recommendations.evaluate_tfidf `
+  --courses path/to/approved-courses.json `
+  --profiles path/to/test-profiles.json `
+  --dataset-version dataset-2026-11-01 `
+  --top-k 5 `
+  --output artifacts/m0-top-k.csv
+```
 
-`CourseCandidate` hiện chỉ nhận `course_id`, `approval_status`, `offer_type`,
-`price_amount`, `price_currency`, `required_hours_per_week`,
-`popularity_score`. Các feature văn bản/taxonomy trong bảng trên là phần mở
-rộng cần adapter/ranker; không được giả vờ rằng bộ lọc hiện đang tiêu thụ
-chúng.
+Hai file đầu vào là JSON array. Course cần `course_id` và `title`, có thể có
+`description`, `skills`, `direct_skills`, `inferred_skills` và `popularity_score`.
+Profile cần `learner_key`; goals/current skills có thể là chuỗi, danh sách chuỗi
+hoặc object có `label`/ID. `candidate_course_ids` tùy chọn cho phép truyền tập
+đã qua cùng hard filters; nếu thiếu, dùng toàn bộ catalog đã duyệt được đưa vào.
+Profile không có ứng viên vẫn có một dòng trạng thái riêng trong CSV, không bị
+bỏ khỏi đánh giá.
 
-`filter_candidates()` cần một `course_prerequisites` mapping có entry cho từng
-candidate: collection rỗng nghĩa là đã xác nhận không có tiên quyết; `None`
-hoặc thiếu key bị từ chối là chưa biết. Khi lịch sử người học chưa truy vấn
-được, hàm hiện cảnh báo và có thể tiếp tục; API online mục tiêu phải chặn request
-nếu chính sách không cho phép dùng lịch sử chưa biết.
+CSV chứa Top-K và điểm cho mỗi hồ sơ; file `.metadata.json` ghi cấu hình
+vectorizer, phiên bản scikit-learn/Python, phiên bản dữ liệu, hash đầu vào/đầu
+ra, hash tập ứng viên theo hồ sơ và thống kê fallback. M0 không có ngẫu nhiên;
+cùng đầu vào, phiên bản dependency và cấu hình cho kết quả/xếp hạng lặp lại.
+Để so sánh M1/M2, cấp cho mỗi ranker cùng `dataset_version_id` và
+`candidate_course_ids`; hash ứng viên được xuất để kiểm tra điều đó. CSV Crawl
+lịch sử có tiêu đề, URL, giá, danh mục và thời điểm crawl nhưng thiếu
+mô tả/kỹ năng và không phải bộ hồ sơ benchmark; cần chuẩn bị catalog đã duyệt
+có metadata cùng tập profile kiểm thử thực trước khi chạy đánh giá dự án.
 
-### 3.3. Mapping nguồn và gaps cần chốt
+Ở ranh giới API, cần giữ nguyên khác biệt `null` (chưa biết/chưa nạp) và `[]`
+(đã biết danh sách rỗng) để tạo cảnh báo và áp dụng filter đúng. Adapter hiện
+tại của M0 chuyển cả hai trường hợp thành tuple rỗng cho mục đích tạo văn bản
+xếp hạng; baseline vì vậy không thể tự phân biệt hai trạng thái hoặc phát cảnh
+báo thiếu dữ liệu. Không dùng output của riêng baseline để khẳng định đã bảo
+tồn nullability end-to-end. Tương tự, M0 hiện chỉ dùng nhãn kỹ năng để tạo văn
+bản, không sử dụng `proficiency`, `source` hay `confidence`; muốn các feature
+này tác động tới điểm cần thiết kế và đánh giá trọng số riêng ở ranker, không
+được giả định chúng đã có hiệu lực.
 
-| Feature đích | Nguồn đã có | Quy tắc / khoảng trống |
-|---|---|---|
-| Catalog khóa ngoài | Release `courses.jsonl`: `course_id`, `source_name`, `source_course_id`, `canonical_url`, `title`, `description`, `provider`, `language`, `level`, `skills`, `direct_skills`, `inferred_skills`, `prerequisites`, `duration_minutes`, `price_amount`, `price_currency`, `category`, `subcategory`, `quality_status`, `quality_flags`, `dataset_version`, `source_metadata`. | `dataset_version` chuẩn lấy từ manifest `metadata.json`; không dựa vào row field có thể null. Chỉ allowlist feature; không chuyển toàn bộ `source_metadata` vào model. |
-| Dataset release | `metadata.json`: `dataset_version`, `created_at`, `total_records`, `approved_records`, `source_statistics`, `quality_statistics`, `schema_version`, `pipeline_version`, `reviewer`, `collection_limitations`, `release_status`. | Chưa có `manifest_sha256`, `published_at`, actor/decision duyệt chuẩn hoặc database registry. |
-| Khóa nội bộ | `courses.id`, `title`, `description`, `price_vnd`, `status`, `level`, `language`, `requirements`, `learning_outcomes`, `tags`, `view_count`, `category_id`. | `price_vnd` map VND. `tags` không phải taxonomy skill. `status` cần bảng mapping do chủ nghiệp vụ xác nhận; không suy `approved` từ `published`. `view_count` là tổng tích lũy, không phải sự kiện/cohort. |
-| Danh mục | `courses.category_id -> categories.id`; `categories.name`, `slug`, `parent_id`. | Crawl `category`/`subcategory` là nhãn nguồn; cần crosswalk được duyệt, không join theo tên gần giống. |
-| Lịch sử mua | `payments.id`, `student_id`, `course_id`, `payment_status`, `paid_at`, `amount_vnd`, `transaction_id`. | Chỉ đưa vào `purchased_course_ids` theo trạng thái thành công đã chốt; nếu truy vấn lỗi dùng `null`, không biến thành `[]`. Không có bảng refund trong OLTP hiện tại. |
-| Enrollment/hoàn thành | `enrollments.id`, `student_id`, `course_id`, `status`, `payment_status`, `progress_percent`, `enrolled_at`, `completed_at`. | Cần chốt tập trạng thái hiệu lực/hoàn thành; không lấy `payment_amount_vnd` làm doanh thu. |
-| Hồ sơ người học | Không có model persistence cho goals, current skills, target level, budget, weekly hours trong schema OLTP hiện tại. | Nhận từ intake/profile API sau khi có schema và quyền truy cập; nếu chưa có thì giữ null và phát cảnh báo. |
-| Prerequisites | Không có quan hệ course prerequisite trong OLTP; normalized Crawl `prerequisites` là text/array nguồn. | Cần taxonomy/ID mapping có người rà soát trước khi dùng hard filter. |
-
-## 4. Quy ước M0/M1/M2
-
-Đầu vào ở mục 3 là dùng chung; chỉ selector `model_name`/`model_version` thay
-đổi giữa các lần chạy. Các mô tả dưới đây là **đề xuất để nhóm xác nhận**, chưa
-phải implementation hoặc quyết định cuối:
-
-| Model | Vai trò đề xuất | Feature cần dùng |
-|---|---|---|
-| M0 | Baseline khớp văn bản TF-IDF | Goal/current-skill labels và `title`, `description`, `skills`; bỏ qua text null/rỗng. |
-| M1 | So khớp ngữ nghĩa bằng embedding đa ngữ | Cùng nội dung đầu vào M0, có `model_version` embedding; cache phải gắn dataset version và model version. |
-| M2 | Hybrid semantic + coverage kỹ năng + level fit | Các component `S/G/L`; thành phần không tính được giữ null, chuẩn hóa trọng số trên component có dữ liệu hoặc trả trạng thái insufficient-data. |
-
-Nhóm cần chốt chính thức: thuật toán từng M, taxonomy/level crosswalk, score
-scale, trọng số M2, quality/approval gate, quy tắc history và phiên bản
-artifact. Không báo cáo điểm là xác suất nếu chưa hiệu chỉnh.
-
-## 5. Luồng dữ liệu
+## 4. Luồng dữ liệu OLTP, Crawl, AI và DW
 
 ```mermaid
 flowchart LR
-  subgraph Crawl["Crawl và phát hành catalog"]
-    WEB["Nguồn công khai<br/>chỉ truy cập khi được cho phép"] --> CR["crawler"]
-    CR --> LAND["CSV/JSON + batch"]
-    LAND --> PIPE["audit → ingest → normalize → quality checks"]
-    PIPE --> REL["release command<br/>releases/{version}/courses.jsonl + metadata.json"]
-  end
+    subgraph Crawl["Pipeline dữ liệu Crawl (Huy)"]
+        SRC["Nguồn khóa học công khai"] --> RAW["Raw bất biến theo batch"]
+        RAW --> STG["Staging: chuẩn hóa, khử trùng, kiểm tra chất lượng"]
+        STG --> REVIEW["Duyệt thủ công / quality gate"]
+        REVIEW -->         RELEASE["File release đã duyệt (DB DatasetVersions/CourseSnapshots là mục tiêu)"]
+    end
 
-  subgraph OLTP["PostgreSQL OLTP"]
-    COURSE["courses / categories"]
-    LEARNER["users / enrollments"]
-    PAY["payments"]
-    STUDY["progress / quizzes"]
-  end
+    subgraph OLTP["PostgreSQL OLTP (Tài)"]
+        PROFILE["StudentProfiles / CareerGoals / StudentSkills / Intake"]
+        TAXONOMY["Skills / SkillPrerequisites"]
+        BUSINESS["Courses / Categories / Enrollments / Payments"]
+        EVENTS["LearningEvents / RecommendationRuns / RecommendationItems"]
+    end
 
-  REL -.-> ADAPTER["Backend feature adapter<br/>cần tích hợp"]
-  COURSE -.-> ADAPTER
-  LEARNER -.-> ADAPTER
-  PAY -.-> ADAPTER
-  STUDY -.-> ADAPTER
-  ADAPTER -.-> FILTER["candidate_filter.py<br/>đã có độc lập"]
-  FILTER -.-> RANK["M0 / M1 / M2 rankers<br/>chưa có"]
-  RANK -.-> APP["Response Top-K<br/>ứng dụng"]
-  APP -.-> TRACK["Impression / click / enrollment events<br/>cần endpoint + event IDs"]
+    PROFILE --> API["Backend: xác thực + dựng hợp đồng"]
+    TAXONOMY --> API
+    BUSINESS --> FILTER["Candidate filter chung"]
+    RELEASE --> FILTER
+    API --> FILTER
+    FILTER --> RANK["AI Recommender: M0 / M1 / M2"]
+    RANK --> EVENTS
+    RANK --> RESPONSE["Top-K + điểm + giải thích + cảnh báo"]
+    RESPONSE --> APP["Ứng dụng SmartEdu"]
 
-  COURSE -.-> ETL["ETL batch<br/>mục tiêu"]
-  PAY -.-> ETL
-  STUDY -.-> ETL
-  REL -.-> ETL
-  TRACK -.-> ETL
-  ETL -.-> DW["PostgreSQL analytics<br/>Star Schema mục tiêu"]
-  DW -.-> BI["BI / Superset"]
+    subgraph DW["PostgreSQL schema analytics (Tiến)"]
+        ETL["Batch ETL idempotent"]
+        DIM["Dimensions dùng chung"]
+        FACT["Fact tables theo grain riêng"]
+        BI["Apache Superset / báo cáo BI"]
+        ETL --> DIM
+        ETL --> FACT
+        DIM --> BI
+        FACT --> BI
+    end
+
+    RELEASE --> ETL
+    BUSINESS --> ETL
+    EVENTS --> ETL
+    TAXONOMY --> ETL
 ```
 
-Đường liền là crawler, release pipeline và filter độc lập đã có trong
-repository; đường chấm là phần cần tích hợp hoặc chưa có trên nhánh này.
-`approved` trong pipeline là quality-pass, không phải quyết định duyệt nghiệp
-vụ. `db-load` hiện mô phỏng nên không
-được hiểu là dữ liệu đã vào PostgreSQL. Recommender chỉ nhận snapshot đã qua
-release gate và profile tối thiểu do Backend cho phép; AI không đọc OLTP hoặc
-`analytics` trực tiếp.
+DW đọc từ OLTP và phiên bản Crawl đã phát hành qua ETL; AI đọc hồ sơ/taxonomy
+được Backend cho phép và dữ liệu khóa đã duyệt. Không dùng schema `analytics`
+làm nguồn ghi nghiệp vụ, và không để AI đọc bảng staging/raw.
 
-## 6. Xác nhận cần có trước khi viết adapter hoặc migration
+## 5. Star Schema đề xuất cho `analytics`
 
-| Người rà soát | Quyết định cần xác nhận | Trạng thái |
-|---|---|---|
-| Trần Văn Tài | Mapping trạng thái `courses.status`/duyệt khóa; nguồn và trạng thái payment/enrollment; nguồn profile; policy `allowed_offer_types`. | Chờ xác nhận |
-| Phạm Quang Huy | Schema normalized/release, semantics `approved_candidate`, danh sách field Crawl, taxonomy và crosswalk skill/category. | Chờ xác nhận |
-| Nguyễn Văn Tiến | Envelope chung, version pinning, input từng M, score scale và privacy/telemetry. | Chờ xác nhận |
-| Cả nhóm | Chốt M0/M1/M2, zero/missing-data policy, retention và nghiệm thu. | Chờ xác nhận |
+Tên logic trong sơ đồ theo yêu cầu nhóm (`DimDate`, `FactEnrollment`, v.v.).
+Tên vật lý PostgreSQL nên viết thường `snake_case` và không quote: ví dụ
+`analytics.dim_date`, `analytics.dim_student`,
+`analytics.fact_recommendation_event`, `analytics.etl_batch_logs`. `analytics`
+là schema riêng, không dùng chung namespace với các bảng OLTP.
 
-Không ghi “đã thống nhất” cho đến khi các chủ sở hữu phản hồi. Trước khi có
-phê duyệt mapping, không tạo API/pipeline/migration dựa trên các phần đang ghi
-là đề xuất.
+### 5.1. Sơ đồ quan hệ và grain
 
-## 7. Bản chốt kỹ thuật đề nghị cho lần tích hợp đầu tiên
+```mermaid
+erDiagram
+    DIM_DATE ||--o{ FACT_CASH_TRANSACTION : transaction_date
+    DIM_DATE ||--o{ FACT_ENROLLMENT : enrolled_date
+    DIM_DATE ||--o{ FACT_LEARNING_DAILY : activity_date
+    DIM_DATE ||--o{ FACT_RECOMMENDATION_EVENT : recommendation_date
 
-Phần này cụ thể hóa các lựa chọn an toàn để nhóm review cùng một contract.
-Đây vẫn là **đề nghị**, không phải biên bản đồng thuận hay API đã triển khai.
-Nếu chủ sở hữu đổi mapping, tăng `contract_version` và ghi quyết định vào
-biên bản trước khi phát hành adapter.
+    DIM_STUDENT ||--o{ FACT_ENROLLMENT : student
+    DIM_STUDENT ||--o{ FACT_LEARNING_DAILY : student
+    DIM_STUDENT ||--o{ FACT_RECOMMENDATION_EVENT : student
 
-### 7.1. Quy tắc presence, null và validation
+    DIM_COURSE ||--o{ FACT_CASH_TRANSACTION : course
+    DIM_COURSE ||--o{ FACT_ENROLLMENT : course
+    DIM_COURSE ||--o{ FACT_LEARNING_DAILY : course
+    DIM_COURSE ||--o{ FACT_RECOMMENDATION_EVENT : recommended_course
+    DIM_DATASET_VERSION ||--o{ FACT_RECOMMENDATION_EVENT : dataset_version
 
-| Trường hợp | Ý nghĩa chuẩn | Hành vi adapter/ranker |
-|---|---|---|
-| Field vắng hoặc `null` | Không có dữ liệu đáng tin cậy / chưa truy vấn được | Giữ unknown; phát warning có mã; không thay bằng 0, chuỗi rỗng hay `[]`. |
-| Mảng `[]` | Nguồn đã truy vấn và xác nhận không có phần tử | Xem là tập rỗng đã biết. |
-| Số `0` | Giá trị số 0 đã được nguồn xác nhận | Áp dụng như constraint thật; ví dụ ngân sách 0 chỉ chấp nhận khóa miễn phí cùng currency. |
-| Chuỗi rỗng / whitespace / sentinel | Dữ liệu không hợp lệ | Chuẩn hóa thành null trước validation. |
-| Enum không nhận diện, tiền không có currency, timestamp không parse | Dữ liệu lỗi | Từ chối request/record liên quan; ghi mã lỗi không chứa PII. |
+    DIM_COURSE ||--o{ BRIDGE_COURSE_CATEGORY : maps
+    DIM_CATEGORY ||--o{ BRIDGE_COURSE_CATEGORY : maps
+    DIM_MODEL ||--o{ FACT_RECOMMENDATION_EVENT : model
 
-Validation cấp request đề nghị: `request_id` UUID; `contract_version` được hỗ
-trợ; `top_k` trong `[1, 100]`; `dataset_version` resolve thành release bất
-biến; model thuộc `M0`, `M1`, `M2`; `budget_currency` bắt buộc khi
-`max_budget_amount` có giá trị; `course_id` candidate không trùng. Ứng viên
-đưa vào ranker cần `approval_status=approved`, offer được phép và prerequisite
-mapping đã biết. Đây là contract đề nghị; `filter_candidates()` chưa kiểm tra
-toàn bộ envelope và chưa kiểm tra `quality_status`.
+    DIM_DATE {
+        int date_key PK
+        date calendar_date
+    }
+    DIM_STUDENT {
+        bigint student_key PK
+        string student_hash
+        string privacy_cohort
+    }
+    DIM_COURSE {
+        bigint course_key PK
+        string course_natural_key
+        string offer_type
+        string approval_status
+        string source_name
+        string level
+        string language
+    }
+    DIM_CATEGORY {
+        bigint category_key PK
+        string category_natural_key
+        string category_name
+    }
+    DIM_MODEL {
+        bigint model_key PK
+        string model_name
+        string model_version
+    }
+    DIM_DATASET_VERSION {
+        bigint dataset_version_key PK
+        string version UK
+        string schema_version
+        string status
+        timestamp published_at
+    }
+    BRIDGE_COURSE_CATEGORY {
+        bigint course_key PK, FK
+        bigint category_key PK, FK
+        boolean is_primary
+    }
+    FACT_CASH_TRANSACTION {
+        bigint cash_transaction_key PK
+        int date_key FK
+        bigint student_key FK
+        bigint course_key FK
+        string source_transaction_line_key UK
+        string transaction_type
+        bigint signed_amount_minor
+        string currency_code
+        string environment
+    }
+    FACT_ENROLLMENT {
+        bigint enrollment_fact_key PK
+        int date_key FK
+        bigint student_key FK
+        bigint course_key FK
+        string source_enrollment_key
+        string enrollment_status
+        int enrolled_count
+    }
+    FACT_LEARNING_DAILY {
+        bigint learning_daily_key PK
+        int date_key FK
+        bigint student_key FK
+        bigint course_key FK
+        string source_enrollment_key
+        decimal learning_minutes
+        int lessons_completed
+        int materials_completed
+        int quiz_attempt_count
+        decimal quiz_score_sum
+        int quiz_score_count
+    }
+    FACT_RECOMMENDATION_EVENT {
+        bigint recommendation_event_key PK
+        int date_key FK
+        bigint student_key FK
+        bigint course_key FK
+        bigint model_key FK
+        bigint dataset_version_key FK
+        string source_recommendation_item_key UK
+        int impression_count
+        int click_count
+        int enrollment_count
+        int rank_position
+        decimal score
+        string score_scale
+    }
+```
 
-### 7.2. Missing-data policy theo model
-
-| Model | Tính điểm khi thiếu feature | Xếp hạng / fallback |
-|---|---|---|
-| M0 TF-IDF | Bỏ qua document/token rỗng; nếu profile không còn goal/skill text thì không tạo điểm cá nhân hóa. | Fallback deterministic trên cùng pool đã qua hard filter; score null nếu không có tín hiệu. |
-| M1 embedding | Không embed null/chuỗi rỗng; cache key gồm dataset version, model/artifact version và normalized content hash. | Thiếu profile text thì fallback an toàn; lỗi model không được bỏ qua hard filter. |
-| M2 hybrid | `S`, `G`, `L` nullable độc lập. `G` chỉ tính khi taxonomy/mapping và skills-known; `L` chỉ tính khi target level và course level map được. | Chỉ chuẩn hóa trọng số trên component có dữ liệu nếu còn ít nhất một component; trả `insufficient_data` nếu không có component. Trả availability và warning. |
-
-Không biến missing component thành 0 vì 0 nghĩa là đã so sánh và không phù
-hợp. Chỉ trả `score` M2 trên thang `[0,100]` sau khi nhóm chốt công thức;
-component không phải xác suất. `popularity_score` không thay thế model score.
-
-### 7.3. Hình dạng response và khả năng tái lập
-
-Response mục tiêu gồm `request_id`, `contract_version`, `dataset_version`,
-`model_name`, `model_version`, `status`, `warnings`, `results[]` và
-`generated_at`. Mỗi result gồm `course_id`, `rank`, `score` nullable,
-`score_components` (`S/G/L`, có thể null), `explanation_codes[]` và
-`explanation_evidence[]`. Evidence trỏ tới field/source đã dùng, không chứa
-PII hoặc lý do không kiểm chứng được. Đánh giá tái lập cần snapshot/hash của
-profile đã loại PII, candidate set version, filter policy version, model
-artifact version và evaluation set version.
-
-`dataset_version` hiện là string trong release `metadata.json`. Nếu lưu vào
-PostgreSQL, dimension registry giữ version string unique, schema version,
-pipeline version, `created_at`, counts và digest; không giả định có UUID
-`DatasetVersions.id`. Chỉ tạo registry/migration sau khi duyệt semantics
-release và provenance.
-
-### 7.4. Ma trận quyết định nguồn hồ sơ
-
-| Input | Nguồn dự kiến | Trạng thái hiện tại | Ranh giới an toàn |
+| Bảng Fact | Grain — đúng một dòng đại diện cho | Measures/thuộc tính tối thiểu | Nguồn chính |
 |---|---|---|---|
-| Goals, skill, target level, budget, giờ/tuần | Profile/intake được người học lưu và Backend authorize | Chưa có model persistence xác nhận trong OLTP | Không suy từ hành vi hay tên khóa; chỉ gửi tối thiểu cần thiết. |
-| Purchased/enrolled/completed IDs | Payment/enrollment/progress qua Backend | Các bảng nguồn có, semantics trạng thái chưa chốt | Query lỗi trả null + warning; không gửi giao dịch hoặc PII. |
-| Candidate catalog ngoài | Release JSONL bất biến sau quality gate | Pipeline file có; database load chưa triển khai | `approved_candidate` không phải business approval; fail closed nếu thiếu quyết định duyệt. |
-| Candidate catalog nội bộ | `courses` qua Backend | Bảng có; `status` là string, crosswalk approval chưa xác nhận | Không suy `approved` từ `published`; Backend áp chính sách trước khi gọi AI. |
+| `FactCashTransaction` | Một khoản thu hoặc hoàn tiền gắn với một dòng đơn hàng/giao dịch | `signed_amount_minor` (thu dương, hoàn âm), `currency_code`, `transaction_type`, `environment` (`REAL`/`SANDBOX`/`DEMO`) | Mục tiêu: `Orders`, `OrderItems`, thanh toán, `Refunds`; hiện tại có `payments` gắn `course_id`/`student_id`/`amount_vnd`, chưa có Refunds/OrderItems. |
+| `FactEnrollment` | Một ghi danh vào một khóa học | `enrolled_count = 1`, trạng thái ghi danh | `enrollments`; khóa tự do cần xử lý theo quy tắc thống nhất, không ghi nhận doanh thu giả. Số tiền chỉ tính từ `FactCashTransaction`, không cộng tiền ở Fact này. |
+| `FactLearningDaily` | Một học viên × một ghi danh/khóa × một ngày hoạt động | Phút học hợp lệ, số bài học/tài liệu hoàn thành trong ngày, số lượt quiz, điểm quiz theo quy ước thống nhất | Mục tiêu: `LearningEvents`; hiện tại có tiến độ tài liệu/bài học và `quiz_attempts`, chưa có nhật ký sự kiện học chuẩn hóa. |
+| `FactRecommendationEvent` | Một recommendation item hiển thị trong một request/run; `source_recommendation_item_key` là duy nhất | `impression_count = 1`, `click_count` (0/1 item được click), `enrollment_count` (0/1 nếu attribution xác nhận), vị trí xếp hạng, điểm/thành phần điểm, mô hình | `RecommendationRuns` và `RecommendationItems` đã lưu output; event tracking cho impression/click/enrollment attribution chưa được triển khai. |
 
-### 7.5. Điều kiện hoàn tất hạng mục
+### 5.2. Dimension, khóa và lịch sử
 
-- Tài xác nhận source/crosswalk course, payment, enrollment, profile và policy
-  offer/approval; Huy xác nhận release, taxonomy và quality gate; Tiến xác nhận
-  envelope, version pinning, privacy và metric.
-- Lưu người xác nhận, ngày, contract version và quyết định; nếu chưa có phản
-  hồi, trạng thái vẫn là “đề nghị chờ review”.
-- Trước adapter: tạo schema HTTP (không dùng trực tiếp dataclass filter),
-  fixtures null/empty/zero, validation enum/currency, cùng candidate pool cho
-  M0/M1/M2 và kiểm tra approval gate.
-- Trước analytics migration: chốt DDL, key/idempotency, retention, environment
-  provenance, quyền đọc, pseudonym secret management và reconciliation queries.
+- `DimDate`: `date_key` PK dạng `YYYYMMDD`, `calendar_date`, ngày/tuần/tháng/
+  quý/năm và cờ cuối tuần. Dùng role-playing date key nếu Fact có nhiều loại
+  ngày; UTC là chuẩn lưu trữ, múi giờ báo cáo áp dụng ở lớp BI.
+- `DimStudent`: `student_key` surrogate PK, `student_hash` unique, cohort/nhóm
+  phân tích tối thiểu cần thiết. Hash là HMAC có secret ngoài DW; không lưu
+  email, tên, token hoặc hash email thường.
+- `DimCourse`: `course_key` surrogate PK, `course_natural_key`, `offer_type`,
+  trạng thái duyệt, nguồn, nhà cung cấp, cấp độ, ngôn ngữ và thuộc tính cần lọc.
+  SCD Type 2 dùng `effective_from`, `effective_to`,
+  `is_current`; facts trỏ đúng bản ghi dimension có hiệu lực tại sự kiện.
+- `DimCategory`: `category_key` surrogate PK, `category_natural_key`,
+  `category_name`, `parent_category_key` nếu taxonomy phân cấp.
+- `BridgeCourseCategory`: một dòng trên mỗi cặp khóa/danh mục, có
+  `is_primary`; dùng để lọc/report danh mục. Không join bridge trực tiếp vào
+  tổng tiền/tổng học tập nếu chưa loại trùng hoặc phân bổ trọng số.
+- `DimModel`: `model_key` surrogate PK, `model_name`, `model_version`,
+  `embedding_model_version` và cấu hình/score scale cần cho tái lập.
+- `DimDatasetVersion`: `dataset_version_key` surrogate PK, `version` unique,
+  `schema_version`, `status` và `published_at`; `FactRecommendationEvent` tham
+  chiếu version đã cấp cho lượt gợi ý để tái lập cả khi khóa nội bộ không thuộc
+  một release Crawl. `DimCourse` vẫn giữ `source_name` và thuộc tính snapshot
+  cần lọc; với khóa Crawl, version snapshot phải khớp version của dimension này.
+  Dashboard D1 lọc theo source/version qua dimensions, không nối raw.
+  `etl_batch_logs` là bảng kiểm soát tải, không phải dimension/fact hành vi.
 
-Chỉ khi các điều kiện được ký nhận mới đổi trạng thái sang “đã thống nhất”; việc
-push tài liệu lên GitHub tự nó không tạo đồng thuận của các thành viên.
+### 5.3. Khóa và grain duy nhất để UPSERT
+
+| Fact | Khóa nguồn duy nhất tối thiểu | Foreign keys tối thiểu | Quy tắc measure |
+|---|---|---|---|
+| `FactCashTransaction` | `source_transaction_line_key` (order item + payment/refund line; với schema cũ có thể là payment ID cho giao dịch thu) | `date_key`, `student_key`, `course_key` | `signed_amount_minor`, `currency_code`, `transaction_type`, `environment`; chỉ giao dịch đã xác nhận. Hoàn tiền là amount âm. |
+| `FactEnrollment` | `source_enrollment_key` (`enrollments.id`) | `date_key`, `student_key`, `course_key` | `enrolled_count = 1`; không có measure doanh thu. |
+| `FactLearningDaily` | `(source_enrollment_key, date_key)` | `date_key`, `student_key`, `course_key` | Tổng theo enrollment/ngày; `learning_minutes`, `lessons_completed`, `materials_completed`, `quiz_attempt_count`, `quiz_score_sum`, `quiz_score_count`. |
+| `FactRecommendationEvent` | `source_recommendation_item_key` (ID duy nhất, ổn định toàn cục cho item được hiển thị) | `date_key`, `student_key`, `course_key`, `model_key`, `dataset_version_key` | Một dòng cho một recommendation item thực sự được hiển thị; impression bằng 1; click/enrollment attribution chỉ cập nhật khi event được ghi nhận. Gửi event lặp phải idempotent theo recommendation item. |
+
+Recommendation response/run không tự chứng minh item đã được hiển thị. Chỉ ghi
+`impression_count = 1` khi có exposure event xác nhận item được render/hiển thị;
+nếu hệ thống chỉ lưu `RecommendationItems` lúc sinh Top-K thì cần event tracking
+riêng trước khi dùng bảng này để tính impression, CTR hoặc conversion.
+
+Mọi Fact có surrogate PK để join nội bộ và unique constraint trên khóa nguồn/grain
+ở trên. Event impression/click phải mang recommendation item ID ổn định và
+idempotency key; không khử trùng bằng timestamp gần đúng. Các điểm quiz được lưu
+numerator/denominator để tính trung bình có trọng số; không lấy trung bình của
+các trung bình theo ngày.
+
+### 5.4. Quy tắc không nhân đôi và tính chỉ số
+
+1. Không join trực tiếp `FactCashTransaction` với `FactLearningDaily` hoặc
+   `FactRecommendationEvent` ở grain chi tiết. Tổng tiền và thời gian học phải
+   được tổng hợp riêng theo dimension/period rồi mới ghép ở grain chung.
+2. `FactCashTransaction` ghi một khoản hoàn là dòng âm liên kết khoản thu/dòng
+   đơn gốc. Tổng thu ròng = tổng khoản thu hợp lệ + tổng hoàn âm; tách `REAL`,
+   `SANDBOX`, `DEMO` bằng dimension/thuộc tính môi trường. `FactEnrollment`
+   không chứa measure tiền cộng dồn để tránh tính doanh thu hai lần.
+3. Mỗi Fact có khóa nguồn ổn định và unique constraint tương ứng grain để ETL
+   `UPSERT` idempotent. Batch thất bại phải rollback/đánh dấu lỗi; không được
+   ghi nhận hoàn tất giả.
+4. CTR = clicks / impressions; conversion = enrollments attributed / impressions
+   hoặc clicks theo định nghĩa dashboard đã chọn. Mẫu số bằng 0 phải hiển thị
+   “chưa đủ dữ liệu”, không chia 0.
+5. `NDCG@5`, `Precision@5`, P95 và các đánh giá offline thuộc bảng đánh giá/
+   báo cáo theo `model_version`, `dataset_version`, tập test và thời điểm chạy;
+   không trộn với chỉ số Fact giao dịch hoặc coi metric đánh giá là event người dùng.
+
+## 6. Quy tắc ETL, bảo mật và kiểm tra nghiệm thu
+
+- Tách schema PostgreSQL `analytics` khỏi OLTP; cấp Superset role chỉ có quyền
+  `SELECT` trên schema này. ETL là writer có quyền tối thiểu cần thiết.
+- Batch ghi `batch_id`, thời gian bắt đầu/kết thúc, version nguồn, trạng thái,
+  số dòng đọc/insert/update/reject và lỗi kiểm tra. Không lưu bản ghi thô có PII
+  trong log. `etl_batch_logs` tối thiểu có `batch_id` PK, `source_name`,
+  `dataset_version`, `started_at`, `finished_at`, `status`, các bộ đếm dòng,
+  `error_summary` đã loại dữ liệu nhạy cảm.
+- Mỗi batch xác nhận khóa ngoại, uniqueness theo grain, miền giá trị, version
+  dataset đã phát hành và đối chiếu tổng tiền nguồn–đích. Sai lệch phải báo lỗi,
+  không được âm thầm loại bỏ.
+- Kiểm tra contract AI: `null` được bảo toàn; tiền/thời lượng thiếu không thành
+  `0`; bản ghi chưa duyệt không lọt vào candidate set; ba mô hình dùng cùng
+  candidate IDs; mọi output tham chiếu được `dataset_version` và `model_version`.
+- Kiểm tra DW: chạy lặp batch không đổi số đếm/tổng tiền; hoàn tiền làm giảm
+  doanh thu ròng đúng một lần; số liệu học tập không nhân tiền; student key không
+  tiết lộ PII.
+
+### Tiêu chí nghiệm thu có thể kiểm chứng
+
+1. Contract input có field, kiểu, nullability và nguồn cho hồ sơ, ràng buộc, khóa
+   được duyệt, khóa dữ liệu version và metadata mô hình; payload mẫu biểu diễn
+   đúng khác biệt `null`/`[]`.
+2. Với cùng `request_id`, `dataset_version_id` và cùng kết quả candidate filter,
+   `M0/M1/M2` nhận cùng tập `course_id`; output truy lại được model/data version.
+3. Candidate không chứa snapshot chưa duyệt, version chưa published hoặc khóa
+   ngoài có hành động mua nội bộ; ngân sách/thời lượng null không làm giá trị
+   thành zero.
+4. Mỗi Fact có grain, source key, foreign keys và quy tắc upsert rõ; count/tổng
+   tiền không đổi khi chạy lặp batch; hoàn tiền được tính đúng một lần.
+5. Student DW key không thể tra ngược danh tính từ chính dữ liệu analytics;
+   Superset role chỉ đọc được schema analytics.
+6. Các con số dashboard theo nguồn/version/model/danh mục được lọc mà không
+   nhân dòng Fact; mẫu số 0 được xử lý thành “chưa đủ dữ liệu”.
+
+## 7. Các quyết định cần chốt với Tài, Huy và nhóm
+
+Trước khi coi hợp đồng này là thống nhất hoặc tạo migration/API cần ghi nhận
+quyết định cho các mục sau:
+
+1. Khóa chính và cấu trúc chính thức của `DatasetVersions`/`CourseSnapshots`;
+   quy tắc phát hành, thu hồi version và liên kết khóa Crawl với `courses.id`.
+2. Danh mục `level`, `language`, currency và taxonomy IDs; quy ước các khóa có
+   nhiều category/skill; cách giữ `direct_skills` tách với `inferred_skills`.
+3. Đơn vị, thời điểm áp dụng và hành vi khi thiếu ngân sách/thời lượng; xử lý
+   tiên quyết chưa biết; định nghĩa khóa “đã học” và “đã mua”.
+4. API AI online dùng `student_id` hay payload hồ sơ đã dựng sẵn; trường nào
+   được phép log, thời hạn lưu và cách giả danh cho đánh giá offline.
+5. Định nghĩa chuẩn của môi trường `REAL`/`SANDBOX`/`DEMO`, hoàn tiền, ghi danh
+   miễn phí, event click/impression và attribution conversion.
+6. Xác nhận grain cuối của `FactLearningDaily` (đặc biệt đơn vị thời gian học)
+   và `FactRecommendationEvent` (một dòng theo lần hiển thị hay loại event).
+7. Chốt quyền truy cập, thuật toán giả danh `DimStudent`, thời hạn lưu dữ liệu
+   analytics và xử lý yêu cầu xóa dữ liệu cá nhân.
+
+**Biên bản xác nhận cần ghi trước khi chuyển trạng thái:** Tài xác nhận bảng
+nguồn/khóa phát hành và ranh giới OLTP; Huy xác nhận trường Crawl, nullability,
+quality gate và version; Tiến chốt input chung M0/M1/M2, grain Fact và kiểm tra
+ETL; cả nhóm ghi nhận các quyết định trên. Tài liệu chỉ được đổi trạng thái
+thành “đã thống nhất” sau khi các xác nhận này được ghi nhận.
