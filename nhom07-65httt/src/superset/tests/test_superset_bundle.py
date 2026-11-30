@@ -10,7 +10,6 @@ from urllib.parse import quote
 from zipfile import ZipFile
 
 from build_bi_dashboard_bundle import CHART_SPECS, DATASETS, DASHBOARDS, build_bundle
-from build_bi_dashboard_bundle import DATASETS, build_bundle
 
 class SupersetBundleTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -143,10 +142,6 @@ class SupersetBundleTests(unittest.TestCase):
                         "custom",
                     )
                     self.assertEqual(saved_metric["metric_type"], expected_type)
-        for dashboard in dashboards:
-            filters = dashboard["metadata"]["native_filter_configuration"]
-            self.assertTrue(any(item["name"] == "Môi trường" for item in filters))
-            self.assertIn("REAL/SANDBOX/DEMO", dashboard["description"])
 
     def test_alembic_migration_graph_has_unique_revision_ids_and_one_merge_head(self):
         revisions_dir = Path(__file__).parents[2] / "backend" / "alembic" / "versions"

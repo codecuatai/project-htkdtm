@@ -6,6 +6,7 @@ from typing import Sequence, Union
 revision: str = "f1e2d3c4b5a6"
 down_revision: Union[str, Sequence[str], None] = (
     "c1d2e3f4a5b6",
+    "g1a2b3c4d5e6",
     "a7b8c9d0e1f2",
 )
 branch_labels: Union[str, Sequence[str], None] = None
