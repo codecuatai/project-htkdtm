@@ -63,6 +63,9 @@ thiếu nguồn là unavailable, không nhập số minh họa thành kết qu�
    charts và dashboards. Khi container khởi động lại, import dùng UUID ổn định để
    cập nhật thay vì tạo dashboard trùng.
 
+Migration graph có một merge revision sau schema BI và model evaluation; lệnh
+`alembic upgrade head` áp dụng cả hai nhánh bảng trước khi Superset import dashboard.
+
 `analytics-grants` chỉ có thông tin đăng nhập quản trị PostgreSQL để tạo/cấp quyền
 cho `analytics_ro`; container Superset không nhận `DB_PASSWORD`. `analytics_ro` là
 role `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOBYPASSRLS`, bật

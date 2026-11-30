@@ -1,7 +1,15 @@
 
-"""Scheduled analytics warehouse refresh task."""
+"""Celery tasks for scheduled analytics warehouse refreshes."""
+
+import logging
+import sys
+from pathlib import Path
+
+from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 
 from celery_app import celery_app
+from src.core.config import settings
 from src.etl.analytics_batch import run_analytics_batch
 
 
@@ -13,21 +21,6 @@ def run_analytics_etl_batch(self, batch_id: str | None = None) -> dict[str, obje
         return run_analytics_batch(batch_id=selected_id)
     except Exception as error:
         raise self.retry(exc=error, countdown=60)
-"""Celery Task for Scheduled Batch ETL to Data Warehouse (analytics).
-
-Module 10: Batch ETL Idempotent & Kiem tra nap
-Phu trach: Nguyen Van Tien (AI Goi y & Data Warehouse / BI)
-"""
-
-import logging
-import sys
-from pathlib import Path
-
-from celery_app import celery_app
-from src.core.config import settings
-from sqlalchemy import create_engine
-from sqlalchemy.exc import OperationalError
-
 # Locate the repository root in development or the packaged /app directory in Docker.
 for candidate in Path(__file__).resolve().parents:
     if (candidate / "analytics" / "etl_pipeline.py").is_file():
