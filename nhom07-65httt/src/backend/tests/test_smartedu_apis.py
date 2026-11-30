@@ -107,3 +107,16 @@ def test_smartedu_routes_registered_and_protected():
     ):
         resp = client.get(url)
         assert resp.status_code == 401, f"{url} returned {resp.status_code}"
+
+
+def test_seed_lesson_model_accepts_seed_kwargs():
+    from app.models.course_content import Lesson
+
+    lesson = Lesson(
+        section_id=uuid4(),
+        title="Bài 1: Tổng quan",
+        content="Mô tả khóa học",
+        order_index=1,
+        video_duration=900,
+    )
+    assert lesson.video_duration == 900

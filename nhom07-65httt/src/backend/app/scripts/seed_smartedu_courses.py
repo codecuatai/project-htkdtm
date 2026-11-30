@@ -92,7 +92,7 @@ async def seed_smartedu_data(db: AsyncSession) -> dict[str, int]:
                 title=f"Bài 1: Tổng quan {title}",
                 content=course.description,
                 order_index=1,
-                duration_minutes=max(15, int(item.get("duration_minutes") or 30) // 4),
+                video_duration=max(900, int(item.get("duration_minutes") or 30) * 15),
             )
             db.add(lesson)
             created_courses += 1
