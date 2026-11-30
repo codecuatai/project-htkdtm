@@ -37,8 +37,6 @@ Superset ────> PostgreSQL analytics (analytics_ro: SELECT only)
 | **Backend API** | `src/backend/` | FastAPI, SQLAlchemy (Async), Alembic, Pydantic v2, Redis Cache, `slowapi` | `8000` |
 | **AI Service** | `src/ai/` | FastAPI, luồng RAG đa bước bằng `asyncio` (`GraphState`), Gemini LLM, `all-MiniLM-L6-v2`, Qdrant | `8001` *(nội bộ Compose)* |
 | **Worker** | `src/worker/` | Celery, Redis Broker, PyMuPDF (`fitz`), `pdfplumber`, FFmpeg, Whisper, Tesseract OCR | — |
-| **Hạ tầng & phân tích** | `src/compose.yaml`, `src/superset/` | PostgreSQL 14, Redis 7, Qdrant, MinIO, Apache Superset 6.1 | `5432`, `6379`, `6333`, `9000` / `9001`, Superset `8088` |
-=======
 | **BI** | `src/superset/` | Apache Superset 6.1.0, kết nối PostgreSQL qua role `analytics_ro` chỉ đọc | `8088` |
 | **Hạ tầng** | `src/compose.yaml` | PostgreSQL 14 (`postgres:14-alpine`), Redis 7 (`redis:7-alpine`), Qdrant (`v1.12.5`), MinIO | `5432`, `6379`, `6333`, `9000` / `9001` |
 
@@ -100,13 +98,9 @@ Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng c�
 | `SECRET_KEY` | Chuỗi bí mật JWT (tối thiểu **32 ký tự**) | Không dùng các chuỗi mặc định yếu (`changeme`, `secret`...) |
 | `AI_KEY_ENCRYPTION_KEY` | Khóa mã hóa khóa AI (tối thiểu 32 byte hex hoặc Fernet key) | Dùng mã hóa API key lưu trong bảng AI Key Vault |
 | `INTERNAL_API_KEY` | Khóa xác thực nội bộ (tối thiểu **16 ký tự**) | Dùng cho header `X-Internal-API-Key` tới `ai/` |
-| `ANALYTICS_RO_PASSWORD` | Mật khẩu PostgreSQL của Superset | Dùng chuỗi hex; cùng giá trị được dùng trong URI kết nối `Analytics` |
-| `SUPERSET_SECRET_KEY` | Khóa ký phiên Superset | Sinh giá trị ngẫu nhiên riêng, tối thiểu 32 byte |
-| `SUPERSET_ADMIN_PASSWORD` | Mật khẩu đăng nhập Superset | Sinh mật khẩu mạnh; `SUPERSET_ADMIN_USER` mặc định là `admin` |
-=======
-| `ANALYTICS_RO_PASSWORD` | Mật khẩu riêng cho `analytics_ro` | Dùng chuỗi ngẫu nhiên; không dùng lại `DB_PASSWORD` |
-| `SUPERSET_SECRET_KEY` | Secret key ngẫu nhiên, dài và riêng cho Superset | Bắt buộc để mã hóa metadata Superset |
-| `SUPERSET_ADMIN_PASSWORD` | Mật khẩu riêng cho Superset admin | Không dùng lại mật khẩu ứng dụng |
+| `ANALYTICS_RO_PASSWORD` | Mật khẩu riêng cho `analytics_ro` | Dùng chuỗi hex ngẫu nhiên; không dùng lại `DB_PASSWORD` |
+| `SUPERSET_SECRET_KEY` | Khóa ký phiên Superset (tối thiểu 32 byte) | Sinh giá trị ngẫu nhiên riêng để mã hóa metadata Superset |
+| `SUPERSET_ADMIN_PASSWORD` | Mật khẩu đăng nhập Superset | Sinh mật khẩu mạnh; không dùng lại mật khẩu ứng dụng (`SUPERSET_ADMIN_USER` mặc định là `admin`) |
 
 **Các biến tùy chọn (điền khi cần dùng tính năng tương ứng):**
 - **AI LLM:** Thêm Gemini API key và chọn model trong Admin → Khóa API & AI. Không cần đặt `GEMINI_API_KEY` hoặc `GEMINI_MODEL` trong môi trường chạy.
@@ -116,9 +110,7 @@ Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng c�
 
 Tạo nhanh các giá trị ngẫu nhiên bằng Docker rồi chép chúng vào các dòng tương ứng trong `.env` (giữ `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` đồng bộ với cặp `MINIO_ROOT_*` nếu chạy ứng dụng ngoài Compose):
 ```powershell
-docker run --rm python:3.11-alpine python -c "import secrets; u='minio-'+secrets.token_hex(8); p=secrets.token_urlsafe(32); print('DB_PASSWORD='+secrets.token_hex(32)); print('MINIO_ROOT_USER='+u); print('MINIO_ROOT_PASSWORD='+p); print('MINIO_ACCESS_KEY='+u); print('MINIO_SECRET_KEY='+p); print('SECRET_KEY='+secrets.token_hex(32)); print('AI_KEY_ENCRYPTION_KEY='+secrets.token_hex(32)); print('INTERNAL_API_KEY='+secrets.token_hex(16)); print('ANALYTICS_RO_PASSWORD='+secrets.token_hex(32)); print('SUPERSET_SECRET_KEY='+secrets.token_hex(32)); print('SUPERSET_ADMIN_PASSWORD='+secrets.token_urlsafe(32))"
-=======
-docker run --rm python:3.11-alpine python -c "import secrets; print('SECRET_KEY=' + secrets.token_hex(32)); print('INTERNAL_API_KEY=' + secrets.token_hex(16)); print('AI_KEY_ENCRYPTION_KEY=' + secrets.token_hex(32)); print('ANALYTICS_RO_PASSWORD=' + secrets.token_hex(32)); print('SUPERSET_SECRET_KEY=' + secrets.token_hex(48)); print('SUPERSET_ADMIN_PASSWORD=' + secrets.token_urlsafe(24))"
+docker run --rm python:3.11-alpine python -c "import secrets; u='minio-'+secrets.token_hex(8); p=secrets.token_urlsafe(32); print('DB_PASSWORD='+secrets.token_hex(32)); print('MINIO_ROOT_USER='+u); print('MINIO_ROOT_PASSWORD='+p); print('MINIO_ACCESS_KEY='+u); print('MINIO_SECRET_KEY='+p); print('SECRET_KEY='+secrets.token_hex(32)); print('AI_KEY_ENCRYPTION_KEY='+secrets.token_hex(32)); print('INTERNAL_API_KEY='+secrets.token_hex(16)); print('ANALYTICS_RO_PASSWORD='+secrets.token_hex(32)); print('SUPERSET_SECRET_KEY='+secrets.token_hex(48)); print('SUPERSET_ADMIN_PASSWORD='+secrets.token_urlsafe(24))"
 ```
 Giữ `DB_PASSWORD` đồng nhất với mật khẩu trong `DATABASE_URL`. `ADMIN_PASSWORD` chỉ cần đặt nếu chạy bước khởi tạo tài khoản quản trị tùy chọn.
 
@@ -154,9 +146,8 @@ Compose tự tạo role PostgreSQL `analytics_ro` với quyền `SELECT` trên s
 
 Các named volume như `pgdata` và `superset_home` được Docker lưu ngoài repository; Docker build cache và log container cũng không được commit lên Git. `docker compose down` giữ dữ liệu, còn `docker compose down -v` xóa các volume và dữ liệu bên trong.
 
-Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi.
-=======
 Nếu các cổng mặc định đang được ứng dụng khác sử dụng, đặt `DB_HOST_PORT`, `REDIS_HOST_PORT`, `API_HOST_PORT`, `WEB_HOST_PORT` và `SUPERSET_HOST_PORT` trong `src/.env` trước khi chạy. Cổng giao tiếp nội bộ giữa các container không đổi. Superset chờ migration tạo các BI view; hãy chạy migration trước khi bật profile `bi`.
+
 ### Khởi Tạo Dữ Liệu Ban Đầu (Tùy Chọn)
 
 ```bash
@@ -175,7 +166,6 @@ docker compose exec -e ADMIN_PASSWORD="<MatKhauAdminManh>" api python -m app.cor
 - **Tài liệu Backend API (ReDoc):** `http://localhost:8000/redoc`
 - **Kiểm tra sức khỏe API Gateway:** `http://localhost:8000/health/ready`
 - **MinIO Console:** `http://localhost:9001` *(đăng nhập bằng `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`)*
-- **Apache Superset:** `http://localhost:8088` *(đăng nhập bằng `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD`)*
 
 Trong Superset, database `Analytics` được đăng ký tự động. Tạo dataset từ các bảng fact trong schema `analytics`; view `v_superset_etl_status` hiển thị nhãn `REAL`/`SANDBOX`/`DEMO`, trạng thái batch gần nhất và thời điểm refresh thành công gần nhất. `dim_student` chỉ lưu mã HMAC, không chứa tên hoặc email học viên.
 
@@ -184,8 +174,6 @@ Nếu đã đổi `WEB_HOST_PORT`, `API_HOST_PORT` hoặc `SUPERSET_HOST_PORT`, 
 ### Các Lệnh Vận Hành Hữu Ích
 
 ```bash
-# Theo dõi log của các dịch vụ ứng dụng
-=======
 # Theo dõi log của các dịch vụ ứng dụng và BI
 docker compose logs -f api ai worker web superset analytics-grants
 

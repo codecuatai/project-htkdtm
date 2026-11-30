@@ -47,7 +47,7 @@ export async function trackEvent(
   recentEventTimestamps.set(key, now)
 
   try {
-    await api.post('/api/v1/events/track', {
+    await api.post('/events/track', {
       ...payload,
       occurred_at: new Date().toISOString(),
     })

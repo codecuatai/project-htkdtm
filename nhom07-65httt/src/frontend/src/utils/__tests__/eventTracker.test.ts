@@ -23,7 +23,7 @@ describe('eventTracker (Module 10 BI Tracking)', () => {
 
     expect(api.post).toHaveBeenCalledTimes(1)
     expect(api.post).toHaveBeenCalledWith(
-      '/api/v1/events/track',
+      '/events/track',
       expect.objectContaining({
         event_type: 'course_view',
         course_id: 'course-bi-1',
@@ -40,7 +40,7 @@ describe('eventTracker (Module 10 BI Tracking)', () => {
     })
 
     expect(api.post).toHaveBeenCalledWith(
-      '/api/v1/events/track',
+      '/events/track',
       expect.objectContaining({
         event_type: 'recommendation_impression',
         course_id: 'course-rec-1',
@@ -60,7 +60,7 @@ describe('eventTracker (Module 10 BI Tracking)', () => {
     })
 
     expect(api.post).toHaveBeenCalledWith(
-      '/api/v1/events/track',
+      '/events/track',
       expect.objectContaining({
         event_type: 'recommendation_click',
         course_id: 'course-rec-2',

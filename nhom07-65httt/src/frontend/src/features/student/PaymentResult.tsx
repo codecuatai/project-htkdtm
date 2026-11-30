@@ -38,7 +38,7 @@ export function PaymentResult() {
 
     try {
       // Always verify final status with backend instead of trusting redirect query params
-      const res = await api.get(`/api/v1/payments/verify`, {
+      const res = await api.get(`/payments/verify`, {
         params: { txn_ref: transactionId },
       })
       const payload = res.data as {

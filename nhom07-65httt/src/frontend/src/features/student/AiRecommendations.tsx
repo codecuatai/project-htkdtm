@@ -132,7 +132,7 @@ function buildFallbackRecommendations(
     } else if (model === 'M1') {
       total = Math.round(sScore * 0.5 + gScore * 0.4 + lScore * 0.1)
     } else {
-      total = Math.round(sScore * 0.4 + gScore * 0.35 + lScore * 0.25)
+      total = Math.round(sScore * 0.5 + gScore * 0.35 + lScore * 0.15)
     }
 
     const reasons: string[] = []
@@ -190,7 +190,7 @@ export function AiRecommendations() {
 
     try {
       // 1. Try real backend recommendation API first
-      const res = await api.get('/api/v1/recommendations', {
+      const res = await api.get('/recommendations', {
         params: { model_version: selectedModel, top_k: 6 },
       })
       const payload = res.data as {

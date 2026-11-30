@@ -129,7 +129,7 @@ export function AdminDatasetGovernance() {
     setLoading(true)
     setIsFallback(false)
     try {
-      const res = await api.get('/api/v1/admin/crawl-batches')
+      const res = await api.get('/admin/crawl-batches')
       const list = Array.isArray(res.data?.items)
         ? (res.data.items as CrawlBatch[])
         : Array.isArray(res.data)
@@ -162,7 +162,7 @@ export function AdminDatasetGovernance() {
   const handleMarkReviewed = async (batch: CrawlBatch) => {
     setWorkingId(batch.id)
     try {
-      await api.post(`/api/v1/admin/crawl-batches/${batch.id}/review`)
+      await api.post(`/admin/crawl-batches/${batch.id}/review`)
     } catch {
       // Fallback local state update
     } finally {
@@ -183,7 +183,7 @@ export function AdminDatasetGovernance() {
     const nextVersion = `v${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`
 
     try {
-      const res = await api.post(`/api/v1/admin/crawl-batches/${batch.id}/publish`)
+      const res = await api.post(`/admin/crawl-batches/${batch.id}/publish`)
       const publishedVersion = (res.data as { dataset_version?: string })?.dataset_version || nextVersion
       setBatches((prev) =>
         prev.map((b) =>

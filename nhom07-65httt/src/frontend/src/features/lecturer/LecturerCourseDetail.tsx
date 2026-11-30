@@ -124,7 +124,7 @@ export function LecturerCourseDetail() {
     }
 
     try {
-      await api.post(`/api/v1/courses/${course.id}/submit-review`, {
+      await api.post(`/courses/${course.id}/submit-review`, {
         metadata: smartMeta,
       })
     } catch {
