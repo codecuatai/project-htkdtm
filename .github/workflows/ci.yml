@@ -187,6 +187,7 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://app_owner:test-owner-password@localhost:5432/learning_hub
       SECRET_KEY: ci-only-secret-key-for-the-bi-migration-check
       INTERNAL_API_KEY: ci-only-internal-key
+      DB_SSL_MODE: disable
       PGHOST: localhost
       PGPORT: 5432
       PGDATABASE: learning_hub
