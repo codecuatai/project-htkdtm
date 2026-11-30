@@ -80,7 +80,7 @@ nhom07-65httt/taxonomy/
 
 ## 5. Ánh Xạ Với 16 Kỹ Năng Hiện Có Trong `courses.json`
 
-Toàn bộ 16 chuỗi kỹ năng trong 5 khóa học mẫu nội bộ ([courses.json](../../data/data/internal/courses.json)) đều ánh xạ 1–1 vào taxonomy:
+Toàn bộ 16 chuỗi kỹ năng trong 5 khóa học mẫu nội bộ ([courses.json](../../data/datasets/internal/courses.json)) đều ánh xạ 1–1 vào taxonomy:
 
 | Kỹ năng trong `courses.json` | `skill_id` chuẩn | `canonical_name` |
 |---|---|---|
@@ -109,7 +109,7 @@ Toàn bộ 16 chuỗi kỹ năng trong 5 khóa học mẫu nội bộ ([courses.
 - **Tương thích ngay với `load_taxonomy()`:** Trong [skill_mapping.py](../../data/pipeline/skill_mapping.py), `yaml.safe_load()` đọc được trực tiếp JSON và trích xuất `name` + `aliases`. Do đó cấu hình `paths.taxonomy` có thể trỏ tới `../taxonomy/skills.json` khi nhóm thống nhất kích hoạt.
 - **Đề xuất tích hợp thêm (cần nhóm duyệt nếu sửa code):**
   1. `skill_mapping.py` hiện đọc `entry.get("keywords", [])` để sinh `inferred_skills` và trả về tên hiển thị `item["name"]`. Nếu muốn gắn thêm `skill_id` vào bản ghi khóa học chuẩn hóa và dùng luôn `synonyms` làm từ khóa suy luận, Huy có thể mở rộng `load_taxonomy()` đọc `skill_id` và rơi về `synonyms`/`aliases` khi không có `keywords`.
-  2. Khóa mẫu trong [courses.json](../../data/data/internal/courses.json) đã khớp 100% trường `name` của `skills.json`.
+  2. Khóa mẫu trong [courses.json](../../data/datasets/internal/courses.json) đã khớp 100% trường `name` của `skills.json`.
 
 ### 6.2. Trần Văn Tài — Backend & Database (`src/backend/`)
 - Khi triển khai các bảng kế hoạch `Skills` và `SkillPrerequisites`:
@@ -149,4 +149,4 @@ Script kiểm tra tự động 6 nhóm điều kiện:
 3. Toàn bộ 5 lộ trình đều được bao phủ và không có `track_id` lạ.
 4. `prerequisites.json` dùng đúng `adjacency_list` (cấm lẫn `adjacency_map`), không có self-loop, không có cạnh trùng, mọi `skill_id` tham chiếu đều tồn tại và `edges` khớp 100% với `adjacency_list`.
 5. Đồ thị là DAG thực sự (0 chu trình) thông qua thuật toán sắp xếp tô-pô Kahn.
-6. Bao phủ 100% các kỹ năng đang xuất hiện trong `data/data/internal/courses.json`.
+6. Bao phủ 100% các kỹ năng đang xuất hiện trong `data/datasets/internal/courses.json`.

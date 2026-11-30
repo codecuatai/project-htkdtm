@@ -16,7 +16,7 @@
 | Nguồn | Schema/thực thể đã có | Dữ liệu phù hợp | Giới hạn nguồn |
 |---|---|---|---|
 | OLTP PostgreSQL | `courses`, `categories`, `users`, `enrollments`, `payments`, `material_progress`, `lesson_progress`, `quiz_attempts`; `RecommendationRuns`/`RecommendationItems` có model, migration và endpoint lưu trace. | Catalog, danh mục, payment/enrollment, tiến độ, quiz và bằng chứng xếp hạng đã lưu. | Chưa có nguồn sự kiện hiển thị/click đáng tin cậy, refund ledger, provenance môi trường payment, `StudentProfiles`/taxonomy quan hệ đầy đủ hoặc ground truth đã duyệt. |
-| Dataset pipeline | `data/releases/{version}/courses.jsonl`, `courses.csv`, `metadata.json`; schema normalized nằm trong `data/data/schema_dictionary.md`. | Metadata khóa Crawl, kỹ năng sau taxonomy, quality flags và version phát hành. | Release hiện là file local; `db-load` mô phỏng. Crawler không được gọi nếu chưa có quyền truy cập nguồn. |
+| Dataset pipeline | `data/releases/{version}/courses.jsonl`, `courses.csv`, `metadata.json`; schema normalized nằm trong `data/datasets/schema_dictionary.md`. | Metadata khóa Crawl, kỹ năng sau taxonomy, quality flags và version phát hành. | Release hiện là file local; `db-load` mô phỏng. Crawler không được gọi nếu chưa có quyền truy cập nguồn. |
 | AI | Ranker M0/M1/M2, hard filter, API `/recommendations/rank`, explanation builder và evaluation runner trong `src/ai/src/recommendations/`. | API trả kết quả theo dataset/model version; Backend có endpoint lưu trace và bảng đánh giá. | Cần xác minh luồng production cấp dataset đã duyệt; kết quả rank không tự chứng minh item đã được render/click. |
 
 `metadata.json` hiện có `dataset_version`, `created_at`, `total_records`,

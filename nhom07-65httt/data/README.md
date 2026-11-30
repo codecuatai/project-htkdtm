@@ -4,7 +4,7 @@ Dự án thu thập metadata khóa học Udemy ra CSV và cung cấp pipeline ng
 
 ## Quyền thu thập và dữ liệu hiện có
 
-CSV cũ `data/udemy_courses.csv` có 3.001 dòng. Cấu hình hiện đặt giới hạn tổng ở 3.001 và `source_authorized: false`. Vì vậy crawler chưa gửi request; lệnh crawl thật sẽ bị chặn cho đến khi có văn bản cho phép hoặc API được phê duyệt. Robots.txt không thay thế sự cho phép đó.
+CSV cũ `datasets/udemy_courses.csv` có 3.001 dòng. Cấu hình hiện đặt giới hạn tổng ở 3.001 và `source_authorized: false`. Vì vậy crawler chưa gửi request; lệnh crawl thật sẽ bị chặn cho đến khi có văn bản cho phép hoặc API được phê duyệt. Robots.txt không thay thế sự cho phép đó.
 
 Trước khi crawl, tạo cấu hình cá nhân từ mẫu và kiểm tra không truy cập mạng:
 
@@ -97,7 +97,7 @@ python pipeline_cli.py db-load --version 0.1.0
 
 Dữ liệu cũ thiếu mô tả, kỹ năng, cấp độ và nhiều trường khác. Các bản ghi thiếu thông tin được đánh dấu `needs_review`, không tự động làm giàu hay đưa vào bản phát hành. Vì vậy release hiện tại dự kiến rỗng cho đến khi dữ liệu bắt buộc được rà soát và bổ sung từ nguồn được phép. Chưa có taxonomy, schema cơ sở dữ liệu bên ngoài, endpoint hay thông tin xác thực; bước nạp database chỉ chạy mô phỏng.
 
-Dữ liệu khóa học mẫu do dự án tự tạo nằm riêng trong `data/internal/courses.json`. Danh mục nguồn và từ điển trường dữ liệu nằm trong `data/sources.md` và `data/schema_dictionary.md`.
+Dữ liệu khóa học mẫu do dự án tự tạo nằm riêng trong `datasets/internal/courses.json`. Danh mục nguồn và từ điển trường dữ liệu nằm trong `datasets/sources.md` và `datasets/schema_dictionary.md`.
 
 ## Kiểm thử
 

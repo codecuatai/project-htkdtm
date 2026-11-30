@@ -23,7 +23,7 @@ def _latest_batch(root: Path) -> Path:
 def main(argv=None):
     configure_utf8_console()
     parser = argparse.ArgumentParser(description="Pipeline xử lý dữ liệu khóa học SmartEdu chạy ngoại tuyến")
-    parser.add_argument("--config", default="data/config.yaml")
+    parser.add_argument("--config", default="config.yaml")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("audit", help="Kiểm toán CSV hiện có, không truy cập mạng")
     subparsers.add_parser("ingest", help="Tạo lô dữ liệu gốc bất biến từ CSV hiện tại")
@@ -39,7 +39,7 @@ def main(argv=None):
 
     settings, root = load_settings(args.config)
     paths = settings.get("paths", {})
-    legacy_csv = resolve_path(root, settings.get("sources", {}).get("legacy_csv"), "data/udemy_courses.csv")
+    legacy_csv = resolve_path(root, settings.get("sources", {}).get("legacy_csv"), "datasets/udemy_courses.csv")
     raw_root = resolve_path(root, paths.get("raw"), "data/raw")
     staging_root = resolve_path(root, paths.get("staging"), "data/staging")
     approved_root = resolve_path(root, paths.get("approved"), "data/approved")

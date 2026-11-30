@@ -6,7 +6,7 @@
 - Quy tắc robots: <https://www.udemy.com/robots.txt>
 - Điều khoản sử dụng: <https://www.udemy.com/terms/terms-of-use/>
 - Sitemap được khai báo trong robots: <https://www.udemy.com/sitemap.xml>
-- Dữ liệu hiện có: `data/udemy_courses.csv`, gồm 3.001 bản ghi được thu thập ngày 18/11/2026.
+- Dữ liệu hiện có: `datasets/udemy_courses.csv`, gồm 3.001 bản ghi được thu thập ngày 18/11/2026.
 - Các trường có trong CSV: tiêu đề, URL/slug khóa học, điểm đánh giá, số lượt đánh giá, thời lượng, số bài giảng/chương, URL ảnh và thời điểm thu thập.
 - Trạng thái: **tạm dừng thu thập tự động cho đến khi có văn bản cho phép**. Nội dung Điều khoản sử dụng Udemy được lập chỉ mục hiện nêu rằng không cho phép scraping hoặc truy cập tự động. Robots có khai báo sitemap và cho phép một số mẫu URL, nhưng điều đó không thay thế sự cho phép trong điều khoản. Chưa có thông tin API hoặc văn bản chấp thuận.
 - Cách nhập CSV hiện có: nhập dữ liệu cũ ngoại tuyến; pipeline này không tải trang Udemy.

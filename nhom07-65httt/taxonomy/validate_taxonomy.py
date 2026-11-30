@@ -234,7 +234,7 @@ def validate_internal_courses_coverage(
     skills_by_id: dict[str, dict],
     courses_path: Path,
 ) -> tuple[int, list[str]]:
-    """Verify every skill string in data/data/internal/courses.json resolves to a taxonomy skill."""
+    """Verify every skill string in data/datasets/internal/courses.json resolves to a taxonomy skill."""
     if not courses_path.exists():
         return 0, []
     courses_data = load_json(courses_path)
@@ -266,7 +266,7 @@ def main() -> int:
 
     skills_path = taxonomy_dir / "skills.json"
     prereqs_path = taxonomy_dir / "prerequisites.json"
-    internal_courses_path = nhom_root / "data" / "data" / "internal" / "courses.json"
+    internal_courses_path = nhom_root / "data" / "datasets" / "internal" / "courses.json"
 
     skills_data = load_json(skills_path)
     prereq_data = load_json(prereqs_path)
