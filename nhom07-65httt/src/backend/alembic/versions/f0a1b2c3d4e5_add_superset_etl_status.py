@@ -2,27 +2,16 @@
 
 from typing import Sequence, Union
 
-import sqlalchemy as sa
 from alembic import op
 
 
 revision: str = "f0a1b2c3d4e5"
-down_revision: Union[str, Sequence[str], None] = "b8c9d0e1f2a3"
+down_revision: Union[str, Sequence[str], None] = "c1d2e3f4a5b6"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "etl_batch_logs",
-        sa.Column(
-            "environment",
-            sa.String(length=16),
-            server_default="SANDBOX",
-            nullable=False,
-        ),
-        schema="analytics",
-    )
     op.execute(
         """
         CREATE OR REPLACE VIEW analytics.v_superset_etl_status AS
@@ -65,4 +54,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP VIEW IF EXISTS analytics.v_superset_etl_status")
-    op.drop_column("etl_batch_logs", "environment", schema="analytics")
