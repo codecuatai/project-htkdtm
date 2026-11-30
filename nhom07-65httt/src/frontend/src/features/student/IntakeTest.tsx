@@ -1,5 +1,4 @@
 'use client'
-/* eslint-disable react-hooks/set-state-in-effect */
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -13,6 +12,7 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react'
+import api from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -30,11 +30,11 @@ export interface IntakeTestResult {
 }
 
 interface Question {
-  id: number
+  id: string | number
   topic: string
   question: string
   options: string[]
-  correctIndex: number
+  correctIndex?: number
 }
 
 const INTAKE_QUESTIONS: Question[] = [
@@ -91,47 +91,114 @@ export function IntakeTest() {
   const storageKey = getIntakeStorageKey(user?.email || user?.id)
 
   const [step, setStep] = useState<'intro' | 'quiz' | 'result'>('intro')
+  const [questions, setQuestions] = useState<Question[]>(INTAKE_QUESTIONS)
+  const [usingServerQuestions, setUsingServerQuestions] = useState(false)
   const [currentIndex, setCurrentIndex] = useState(0)
-  const [answers, setAnswers] = useState<Record<number, number>>({})
+  const [answers, setAnswers] = useState<Record<string, number>>({})
   const [result, setResult] = useState<IntakeTestResult | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey)
-      if (saved) {
-        setResult(JSON.parse(saved) as IntakeTestResult)
-      }
-    } catch {
-      // Ignore parse errors
+    let cancelled = false
+    api
+      .get('/intake/questions')
+      .then((res) => {
+        if (cancelled) return
+        const rows = res.data?.questions as Array<{
+          question_id: string
+          skill_id: string
+          difficulty: string
+          prompt: string
+          options: string[]
+        }>
+        if (Array.isArray(rows) && rows.length > 0) {
+          setQuestions(
+            rows.map((q) => ({
+              id: q.question_id,
+              topic: `${q.skill_id} · ${q.difficulty}`,
+              question: q.prompt,
+              options: q.options,
+            }))
+          )
+          setUsingServerQuestions(true)
+        }
+      })
+      .catch(() => {
+        // Keep local fallback questions when offline
+      })
+
+    api
+      .get('/student/profile')
+      .then((res) => {
+        if (cancelled) return
+        if (res.data?.intake_result) {
+          setResult(res.data.intake_result as IntakeTestResult)
+        }
+      })
+      .catch(() => {
+        try {
+          const saved = localStorage.getItem(storageKey)
+          if (saved) {
+            setResult(JSON.parse(saved) as IntakeTestResult)
+          }
+        } catch {
+          // Ignore parse errors
+        }
+      })
+
+    return () => {
+      cancelled = true
     }
   }, [storageKey])
 
-  const currentQuestion = INTAKE_QUESTIONS[currentIndex]
+  const currentQuestion = questions[currentIndex] || questions[0]
   const answeredCount = Object.keys(answers).length
-  const progressPct = Math.round(((currentIndex + 1) / INTAKE_QUESTIONS.length) * 100)
+  const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100)
 
   const handleSelectOption = (optionIndex: number) => {
     setAnswers((prev) => ({
       ...prev,
-      [currentQuestion.id]: optionIndex,
+      [String(currentQuestion.id)]: optionIndex,
     }))
   }
 
-  const handleSubmit = () => {
-    if (answeredCount < INTAKE_QUESTIONS.length) {
+  const handleSubmit = async () => {
+    if (answeredCount < questions.length) {
       toast({
         type: 'warning',
-        title: `Bạn mới trả lời ${answeredCount}/${INTAKE_QUESTIONS.length} câu hỏi`,
+        title: `Bạn mới trả lời ${answeredCount}/${questions.length} câu hỏi`,
       })
       return
     }
 
+    if (usingServerQuestions) {
+      setSubmitting(true)
+      try {
+        const res = await api.post('/intake/submit', { answers })
+        const serverResult = res.data as IntakeTestResult
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(serverResult))
+        } catch {
+          // Ignore storage quota errors
+        }
+        setResult(serverResult)
+        setStep('result')
+        toast({ type: 'success', title: 'Đã chấm điểm & cập nhật hồ sơ năng lực!' })
+        return
+      } catch {
+        toast({ type: 'error', title: 'Không thể nộp bài lên máy chủ. Vui lòng thử lại.' })
+        return
+      } finally {
+        setSubmitting(false)
+      }
+    }
+
     let score = 0
-    INTAKE_QUESTIONS.forEach((q) => {
-      if (answers[q.id] === q.correctIndex) score += 1
+    questions.forEach((q) => {
+      if (answers[String(q.id)] === q.correctIndex) score += 1
     })
 
-    const percentage = Math.round((score / INTAKE_QUESTIONS.length) * 100)
+    const percentage = Math.round((score / questions.length) * 100)
     let level: IntakeTestResult['level'] = 'Cơ bản'
     let recommendedTrack = 'Lộ trình Nền tảng: Củng cố tư duy thuật toán, SQL cơ bản và Web nền tảng.'
 
@@ -145,7 +212,7 @@ export function IntakeTest() {
 
     const newResult: IntakeTestResult = {
       score,
-      total: INTAKE_QUESTIONS.length,
+      total: questions.length,
       percentage,
       level,
       completedAt: new Date().toISOString(),
@@ -181,17 +248,17 @@ export function IntakeTest() {
             Bài kiểm tra đầu vào (Intake Test)
           </h1>
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-            Hoàn thành nhanh 5 câu hỏi trắc nghiệm để hệ thống SmartEdu xác định đúng trình độ hiện tại và gợi ý lộ trình học tập phù hợp nhất cho bạn.
+            Hoàn thành nhanh {questions.length} câu hỏi trắc nghiệm để hệ thống SmartEdu xác định đúng trình độ hiện tại và gợi ý lộ trình học tập phù hợp nhất cho bạn.
           </p>
 
           <div className="grid gap-3 sm:grid-cols-3 pt-2">
             <div className="rounded-xl border border-border/80 bg-surface-elevated/80 p-3.5">
               <p className="text-xs text-muted-foreground">Số lượng câu hỏi</p>
-              <p className="text-lg font-bold text-foreground mt-0.5">5 câu trắc nghiệm</p>
+              <p className="text-lg font-bold text-foreground mt-0.5">{questions.length} câu trắc nghiệm</p>
             </div>
             <div className="rounded-xl border border-border/80 bg-surface-elevated/80 p-3.5">
               <p className="text-xs text-muted-foreground">Thời gian dự kiến</p>
-              <p className="text-lg font-bold text-foreground mt-0.5">~ 3 phút</p>
+              <p className="text-lg font-bold text-foreground mt-0.5">~ {questions.length > 10 ? 5 : 3} phút</p>
             </div>
             <div className="rounded-xl border border-border/80 bg-surface-elevated/80 p-3.5">
               <p className="text-xs text-muted-foreground">Kết quả</p>
@@ -272,7 +339,7 @@ export function IntakeTest() {
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
           <span>
-            Câu {currentIndex + 1} / {INTAKE_QUESTIONS.length} · <strong className="text-foreground">{currentQuestion.topic}</strong>
+            Câu {currentIndex + 1} / {questions.length} · <strong className="text-foreground">{currentQuestion.topic}</strong>
           </span>
           <span className="tabular-nums">{progressPct}%</span>
         </div>
@@ -292,7 +359,7 @@ export function IntakeTest() {
 
         <div className="space-y-3">
           {currentQuestion.options.map((option, idx) => {
-            const selected = answers[currentQuestion.id] === idx
+            const selected = answers[String(currentQuestion.id)] === idx
             return (
               <button
                 key={idx}
@@ -333,7 +400,7 @@ export function IntakeTest() {
             Câu trước
           </Button>
 
-          {currentIndex < INTAKE_QUESTIONS.length - 1 ? (
+          {currentIndex < questions.length - 1 ? (
             <Button
               onClick={() => setCurrentIndex((prev) => prev + 1)}
               icon={<ArrowRight className="h-4 w-4" />}
@@ -341,8 +408,12 @@ export function IntakeTest() {
               Câu tiếp theo
             </Button>
           ) : (
-            <Button onClick={handleSubmit} icon={<CheckCircle2 className="h-4 w-4" />}>
-              Nộp bài & Xem kết quả
+            <Button
+              onClick={handleSubmit}
+              disabled={submitting}
+              icon={<CheckCircle2 className="h-4 w-4" />}
+            >
+              {submitting ? 'Đang chấm điểm...' : 'Nộp bài & Xem kết quả'}
             </Button>
           )}
         </div>

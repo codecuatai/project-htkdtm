@@ -168,7 +168,8 @@ class SupersetBundleTests(unittest.TestCase):
         merge = revisions_dir / "f1e2d3c4b5a6_merge_analytics_and_model_evaluation_heads.py"
         self.assertTrue(merge.exists())
         self.assertEqual(revisions["f1e2d3c4b5a6"], merge.name)
-        self.assertEqual(set(revisions) - {parent for ancestors in parents.values() for parent in ancestors}, {"f1e2d3c4b5a6"})
+        heads = set(revisions) - {parent for ancestors in parents.values() for parent in ancestors}
+        self.assertEqual(len(heads), 1, f"expected a single Alembic head, got {heads}")
 
     def test_database_grants_are_narrow_and_verified_at_startup(self):
         sql = (Path(__file__).parents[1] / "analytics_readonly.sql").read_text(encoding="utf-8")

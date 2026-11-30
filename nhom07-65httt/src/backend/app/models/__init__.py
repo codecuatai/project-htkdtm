@@ -50,6 +50,12 @@ from app.models.payment import Payment
 from app.models.quota import Quota
 from app.models.recommendation import RecommendationItem, RecommendationRun
 from app.models.quiz_set import QuizQuestion, QuizSet
+from app.models.smartedu import (
+    CourseReviewLog,
+    CrawlBatch,
+    LearningEvent,
+    StudentLearningProfile,
+)
 from app.models.social_chat import SocialChatMember, SocialChatMessage, SocialChatRoom
 from app.models.user import User
 from app.models.wishlist import WishlistItem
@@ -112,4 +118,8 @@ __all__ = [
     "RecommendationRun",
     "RecommendationItem",
     "ModelEvaluation",
+    "StudentLearningProfile",
+    "LearningEvent",
+    "CourseReviewLog",
+    "CrawlBatch",
 ]

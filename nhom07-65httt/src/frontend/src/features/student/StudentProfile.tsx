@@ -21,7 +21,7 @@ import {
   User,
   Zap,
 } from 'lucide-react'
-import { authApi } from '../../services/api'
+import api, { authApi } from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 import { Avatar } from '../../components/ui/Avatar'
 import { Badge } from '../../components/ui/Badge'
@@ -71,20 +71,43 @@ export function StudentProfile() {
   useEffect(() => {
     const profileKey = `smartedu_learning_profile_${user?.email || user?.id || 'guest'}`
     const intakeKey = getIntakeStorageKey(user?.email || user?.id)
-    try {
-      const savedProfile = localStorage.getItem(profileKey)
-      if (savedProfile) {
-        const parsed = JSON.parse(savedProfile)
-        if (parsed.learningGoal) setLearningGoal(parsed.learningGoal)
-        if (parsed.dailyMinutes) setDailyMinutes(parsed.dailyMinutes)
-        if (parsed.learningStyle) setLearningStyle(parsed.learningStyle)
-      }
-      const savedIntake = localStorage.getItem(intakeKey)
-      if (savedIntake) {
-        setIntakeResult(JSON.parse(savedIntake) as IntakeTestResult)
-      }
-    } catch {
-      // Ignore storage errors
+
+    let cancelled = false
+    api
+      .get('/student/profile')
+      .then((res) => {
+        if (cancelled) return
+        const p = res.data as {
+          career_goal?: string
+          hours_per_week?: number | null
+          intake_result?: IntakeTestResult | null
+        }
+        if (p?.career_goal) setLearningGoal(p.career_goal)
+        if (p?.hours_per_week) {
+          setDailyMinutes(String(Math.max(15, Math.round((p.hours_per_week * 60) / 7))))
+        }
+        if (p?.intake_result) setIntakeResult(p.intake_result)
+      })
+      .catch(() => {
+        try {
+          const savedProfile = localStorage.getItem(profileKey)
+          if (savedProfile) {
+            const parsed = JSON.parse(savedProfile)
+            if (parsed.learningGoal) setLearningGoal(parsed.learningGoal)
+            if (parsed.dailyMinutes) setDailyMinutes(parsed.dailyMinutes)
+            if (parsed.learningStyle) setLearningStyle(parsed.learningStyle)
+          }
+          const savedIntake = localStorage.getItem(intakeKey)
+          if (savedIntake) {
+            setIntakeResult(JSON.parse(savedIntake) as IntakeTestResult)
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      })
+
+    return () => {
+      cancelled = true
     }
   }, [user?.email, user?.id])
 
@@ -128,9 +151,21 @@ export function StudentProfile() {
     }
   }
 
-  const handleSaveLearningProfile = () => {
+  const handleSaveLearningProfile = async () => {
     const profileKey = `smartedu_learning_profile_${user?.email || user?.id || 'guest'}`
+    const hoursPerWeek = Math.max(1, Math.round((Number(dailyMinutes || 30) * 7) / 60))
     try {
+      await api.put('/student/profile', {
+        career_goal: learningGoal.trim() || null,
+        hours_per_week: hoursPerWeek,
+        level:
+          intakeResult?.level === 'Nâng cao'
+            ? 'advanced'
+            : intakeResult?.level === 'Trung cấp'
+              ? 'intermediate'
+              : 'beginner',
+        skills: [],
+      })
       localStorage.setItem(
         profileKey,
         JSON.stringify({
@@ -139,7 +174,7 @@ export function StudentProfile() {
           learningStyle,
         })
       )
-      toast({ type: 'success', title: 'Đã lưu hồ sơ học tập' })
+      toast({ type: 'success', title: 'Đã lưu hồ sơ học tập lên hệ thống' })
     } catch {
       toast({ type: 'error', title: 'Không thể lưu hồ sơ học tập' })
     }
