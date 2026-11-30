@@ -5,7 +5,7 @@ project:
   reviewer: null
 
 sources:
-  legacy_csv: "data/udemy_courses.csv"
+  legacy_csv: "datasets/udemy_courses.csv"
   udemy:
     base_url: "https://www.udemy.com/"
     robots_url: "https://www.udemy.com/robots.txt"
@@ -18,12 +18,12 @@ sources:
     status: "not_assessed"
 
 paths:
-  raw: "data/raw"
-  staging: "data/staging"
-  approved: "data/approved"
-  releases: "data/releases"
-  reports: "data/reports"
-  internal_seed: "data/internal/courses.json"
+  raw: "datasets/raw"
+  staging: "datasets/staging"
+  approved: "datasets/approved"
+  releases: "datasets/releases"
+  reports: "datasets/reports"
+  internal_seed: "datasets/internal/courses.json"
   taxonomy: null
 
 crawler:

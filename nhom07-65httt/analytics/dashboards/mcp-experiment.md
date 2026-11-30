@@ -10,7 +10,7 @@
 - Kết quả thao tác Superset: chưa tạo chart/dashboard object trong Superset
   metadata database.
 - Minh chứng ảnh/log: không có; không tạo ảnh/log giả.
-- Artifact thay thế đã chuẩn bị: `analytics/dashboards/dashboard_specs.json`,
+- Artifact thay thế đã chuẩn bị: `src/superset/build_bi_dashboard_bundle.py`,
   ba dataset views migration `g1a2b3c4d5e6`, và
   `analytics/reconciliation_queries.sql`.
 - Bước cần thực hiện khi có môi trường: chạy migration, đăng nhập Superset,

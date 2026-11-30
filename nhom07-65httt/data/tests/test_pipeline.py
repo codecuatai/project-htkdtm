@@ -179,7 +179,7 @@ class StorageAndReleaseTests(unittest.TestCase):
                 self.assertIn("description", next(csv.reader(stream)))
 
     def test_internal_seed_has_five_original_courses_with_complete_quizzes(self):
-        seed_path = Path(__file__).parents[1] / "data" / "internal" / "courses.json"
+        seed_path = Path(__file__).parents[1] / "datasets" / "internal" / "courses.json"
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
         self.assertEqual(len(seed["courses"]), 5)
         for course in seed["courses"]:

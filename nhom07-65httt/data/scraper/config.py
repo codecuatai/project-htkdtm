@@ -9,7 +9,7 @@ class Config:
     start_url: str = "https://www.udemy.com/courses/"
     crawl_mode: str = "sitemap"
     sitemap_url: str = "https://www.udemy.com/sitemap.xml"
-    output_file: str = "data/udemy_courses.csv"
+    output_file: str = "datasets/udemy_courses.csv"
     start_page: int = 1
     max_pages: int = 1
     max_courses: int = 0

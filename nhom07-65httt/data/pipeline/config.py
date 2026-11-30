@@ -3,7 +3,7 @@ from pathlib import Path
 import yaml
 
 
-def load_settings(path: str | Path = "data/config.yaml") -> tuple[dict, Path]:
+def load_settings(path: str | Path = "config.yaml") -> tuple[dict, Path]:
     source = Path(path).resolve()
     values = yaml.safe_load(source.read_text(encoding="utf-8")) if source.exists() else {}
     if not isinstance(values, dict):

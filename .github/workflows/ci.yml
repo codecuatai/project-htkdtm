@@ -6,8 +6,11 @@ on:
       - dev
       - nhom07-65httt
       - 'feature/**'
+      - 'fix/**'
+      - 'ref/**'
     paths:
       - 'nhom07-65httt/src/**'
+      - 'nhom07-65httt/analytics/**'
       - '.github/workflows/ci.yml'
   pull_request:
     branches:
@@ -16,6 +19,7 @@ on:
       - main
     paths:
       - 'nhom07-65httt/src/**'
+      - 'nhom07-65httt/analytics/**'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
 
@@ -185,8 +189,15 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql+asyncpg://app_owner:test-owner-password@localhost:5432/learning_hub
+      DB_SSL_MODE: disable
+      MIGRATION_MODE: "True"
       SECRET_KEY: ci-only-secret-key-for-the-bi-migration-check
       INTERNAL_API_KEY: ci-only-internal-key
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: learning_hub
+      PGUSER: app_owner
+      PGPASSWORD: test-owner-password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
