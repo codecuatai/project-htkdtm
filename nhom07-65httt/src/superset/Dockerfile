@@ -1,7 +1,6 @@
 FROM apache/superset:6.1.0
 
 USER root
-RUN pip install --no-cache-dir psycopg2-binary==2.9.9 \
 RUN pip install --no-cache-dir \
         --target="$(/app/.venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
         psycopg2-binary==2.9.9 \

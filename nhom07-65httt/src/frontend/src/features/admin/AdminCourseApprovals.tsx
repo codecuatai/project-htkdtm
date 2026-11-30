@@ -101,7 +101,7 @@ export function AdminCourseApprovals() {
   const loadApprovals = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await api.get('/api/v1/admin/courses/approvals')
+      const res = await api.get('/admin/courses/approvals')
       const list = Array.isArray(res.data?.items)
         ? (res.data.items as ApprovalCourseItem[])
         : Array.isArray(res.data)
@@ -148,7 +148,7 @@ export function AdminCourseApprovals() {
     setProcessingId(item.id)
     const now = new Date().toISOString()
     try {
-      await api.post(`/api/v1/admin/courses/${item.id}/approve`)
+      await api.post(`/admin/courses/${item.id}/approve`)
     } catch {
       // Fallback local sync when backend approval route is not live yet
     } finally {
@@ -192,7 +192,7 @@ export function AdminCourseApprovals() {
     setProcessingId(rejectTarget.id)
     const now = new Date().toISOString()
     try {
-      await api.post(`/api/v1/admin/courses/${rejectTarget.id}/reject`, { reason })
+      await api.post(`/admin/courses/${rejectTarget.id}/reject`, { reason })
     } catch {
       // Fallback local sync
     } finally {

@@ -209,7 +209,7 @@ export function SkillRoadmap() {
     }
 
     try {
-      const res = await api.get('/api/v1/roadmap')
+      const res = await api.get('/roadmap')
       const payload = res.data as {
         career_goal?: string
         steps?: RoadmapStep[]

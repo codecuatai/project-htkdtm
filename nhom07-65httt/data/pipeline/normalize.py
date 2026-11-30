@@ -1,7 +1,7 @@
 import json
 import re
 from decimal import Decimal, InvalidOperation
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from .cleaner import clean_text
 

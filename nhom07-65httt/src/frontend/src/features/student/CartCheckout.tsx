@@ -87,7 +87,7 @@ export function CartCheckout() {
     const fallbackTxn = `SE-${Date.now()}`
 
     try {
-      const res = await api.post('/api/v1/orders/checkout', {
+      const res = await api.post('/orders/checkout', {
         course_ids: items.map((i) => i.course_id),
         locked_items: items.map((i) => ({
           course_id: i.course_id,

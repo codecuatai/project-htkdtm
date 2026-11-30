@@ -11,43 +11,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("""
-        CREATE OR REPLACE VIEW analytics.v_bi_d1_dataset_supply AS
-        SELECT
-            c.course_key,
-            c.course_natural_key,
-            c.title,
-            d.date_key,
-            d.calendar_date,
-            c.source_name,
-            NULL::bigint AS model_key,
-            NULL::text AS model_name,
-            c.offer_type,
-            c.approval_status,
-            cat.category_key,
-            cat.category_name,
-            c.is_current,
-            (c.approval_status = 'approved') AS is_approved,
-            NULL::numeric AS skill_coverage_rate,
-            NULL::numeric AS missing_field_rate,
-            'chưa đủ dữ liệu'::text AS skill_coverage_status,
-            'chưa đủ dữ liệu'::text AS missing_field_status,
-            (SELECT COUNT(*) FROM analytics.etl_batch_logs b
-             WHERE b.status = 'failed') AS failed_batch_count
-        FROM analytics.dim_course c
-        LEFT JOIN analytics.dim_date d
-          ON d.calendar_date = c.effective_from::date
-        LEFT JOIN LATERAL (
-            SELECT dc.category_key, dc.category_name
-            FROM analytics.bridge_course_category bc
-            JOIN analytics.dim_category dc USING (category_key)
-            WHERE bc.course_key = c.course_key AND bc.is_primary
-            ORDER BY dc.category_key
-            LIMIT 1
-        ) cat ON TRUE
-        WHERE c.is_current
-    """)
-
+    # analytics.v_bi_d1_dataset_supply is already created with the canonical
+    # Superset / reconciliation schema in c1d2e3f4a5b6 (bi_dashboard_views.sql).
     op.execute("""
         CREATE OR REPLACE VIEW analytics.v_bi_d2_business_operations AS
         SELECT
@@ -172,4 +137,3 @@ def downgrade() -> None:
     op.execute("DROP VIEW IF EXISTS analytics.v_bi_d3_recommendation")
     op.execute("DROP VIEW IF EXISTS analytics.v_bi_d3_learning_ai")
     op.execute("DROP VIEW IF EXISTS analytics.v_bi_d2_business_operations")
-    op.execute("DROP VIEW IF EXISTS analytics.v_bi_d1_dataset_supply")

@@ -187,7 +187,7 @@ services:
       target: worker
     restart: unless-stopped
     init: true
-    command: ["celery", "-A", "celery_app", "beat", "--loglevel=INFO"]
+    command: ["celery", "-A", "celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     environment:
       <<: [*db-env, *storage-env]
       DEBUG: "true"
@@ -240,6 +240,8 @@ services:
       SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
       SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.local}
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in .env}
+      ANALYTICS_RO_PASSWORD: ${ANALYTICS_RO_PASSWORD:?Set ANALYTICS_RO_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-learning_hub}
       SUPERSET_ANALYTICS_DATABASE_URI: postgresql+psycopg2://analytics_ro:${ANALYTICS_RO_PASSWORD:?Set ANALYTICS_RO_PASSWORD in .env}@db:5432/${DB_NAME:-learning_hub}
     volumes:
       - superset_home:/app/superset_home

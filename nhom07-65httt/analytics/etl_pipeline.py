@@ -21,8 +21,8 @@ import os
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-from uuid import UUID, uuid4
+from typing import Any, Dict, Optional, Tuple
+from uuid import uuid4
 
 from sqlalchemy import (
     and_,
@@ -43,12 +43,10 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 # Import cac model analytics va OLTP
-from app.models.analytics import (
-    BridgeCourseCategory,
+from app.models.analytics import (  # noqa: E402
     DimCategory,
     DimCourse,
     DimDate,
-    DimDatasetVersion,
     DimModel,
     DimStudent,
     EtlBatchLog,
@@ -57,14 +55,14 @@ from app.models.analytics import (
     FactLearningDaily,
     FactRecommendationEvent,
 )
-from app.models.category import Category
-from app.models.course import Course
-from app.models.course_content import QuizAttempt
-from app.models.enrollment import Enrollment
-from app.models.lesson_progress import LessonProgress
-from app.models.material_progress import MaterialProgress
-from app.models.payment import Payment
-from app.models.user import User
+from app.models.category import Category  # noqa: E402
+from app.models.course import Course  # noqa: E402
+from app.models.course_content import QuizAttempt  # noqa: E402
+from app.models.enrollment import Enrollment  # noqa: E402
+from app.models.lesson_progress import LessonProgress  # noqa: E402
+from app.models.material_progress import MaterialProgress  # noqa: E402
+from app.models.payment import Payment  # noqa: E402
+from app.models.user import User  # noqa: E402
 
 try:
     from app.models.recommendation import RecommendationItem, RecommendationRun
