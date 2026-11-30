@@ -143,6 +143,23 @@ class SupersetBundleTests(unittest.TestCase):
                     )
                     self.assertEqual(saved_metric["metric_type"], expected_type)
 
+    def test_reconciliation_and_dashboard_specs_are_single_current_contracts(self):
+        repo_root = Path(__file__).parents[3]
+        reconciliation = (repo_root / "analytics" / "reconciliation_queries.sql").read_text(encoding="utf-8")
+        specs = json.loads(
+            (repo_root / "analytics" / "dashboards" / "dashboard_specs.json").read_text(encoding="utf-8")
+        )
+
+        self.assertNotIn("=======", reconciliation)
+        self.assertEqual(
+            specs["dashboards"][0]["charts"][3]["dataset"],
+            "analytics.v_bi_d1_batch_quality",
+        )
+        self.assertEqual(
+            {item["name"] for item in specs["shared_native_filters"]},
+            {"Thời gian", "Khóa học", "Danh mục", "Nguồn", "Môi trường", "Mô hình"},
+        )
+
     def test_alembic_migration_graph_has_unique_revision_ids_and_one_merge_head(self):
         revisions_dir = Path(__file__).parents[2] / "backend" / "alembic" / "versions"
         revisions = {}
