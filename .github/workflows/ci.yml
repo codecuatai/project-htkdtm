@@ -12,6 +12,7 @@ on:
       - 'nhom07-65httt/src/**'
       - 'nhom07-65httt/analytics/**'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/cd.yml'
   pull_request:
     branches:
       - dev
@@ -21,6 +22,7 @@ on:
       - 'nhom07-65httt/src/**'
       - 'nhom07-65httt/analytics/**'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/cd.yml'
   workflow_dispatch:
 
 permissions:

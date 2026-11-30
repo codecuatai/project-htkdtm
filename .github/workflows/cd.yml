@@ -75,7 +75,7 @@ jobs:
       - name: Build Docker image (${{ matrix.target }})
         uses: docker/build-push-action@v6
         with:
-          context: nhom07-65httt/src
+          context: nhom07-65httt
           file: nhom07-65httt/src/python.Dockerfile
           target: ${{ matrix.target }}
           platforms: linux/amd64
