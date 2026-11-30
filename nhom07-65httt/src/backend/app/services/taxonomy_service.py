@@ -341,6 +341,23 @@ def build_dag_roadmap(
             if p in all_skills
         ]
 
+        step_courses: list[dict[str, Any]] = []
+        if matched_course is not None:
+            raw_lv = (getattr(matched_course, "level", None) or "BEGINNER").strip().upper()
+            lv_label = "Nâng cao" if raw_lv == "ADVANCED" else ("Trung cấp" if raw_lv == "INTERMEDIATE" else "Cơ bản")
+            step_courses.append(
+                {
+                    "course_id": str(matched_course.id),
+                    "title": matched_course.title,
+                    "level_label": lv_label,
+                    "duration_hours": max(4, int(s_obj.get("estimated_hours") or 10)),
+                    "is_external": False,
+                    "external_url": None,
+                    "source_name": "SmartEdu Internal",
+                    "price": int(matched_course.price_vnd or 0),
+                }
+            )
+
         steps.append(
             {
                 "id": f"step-{sid}",
@@ -352,11 +369,10 @@ def build_dag_roadmap(
                 "status": status,
                 "prerequisites": prereq_names,
                 "estimated_hours": int(s_obj.get("estimated_hours") or (10 + (idx % 3) * 4)),
+                "courses": step_courses,
                 "course_id": str(matched_course.id) if matched_course else None,
                 "course_title": matched_course.title if matched_course else None,
-                "course_price": int(matched_course.price_vnd) if matched_course else None,
-                "is_external": False,
-                "external_url": None,
+                "course_price": int(matched_course.price_vnd or 0) if matched_course else None,
             }
         )
 

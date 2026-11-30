@@ -62,7 +62,8 @@ def test_dag_roadmap_orders_prerequisites_and_matches_courses():
     assert roadmap["track_id"] == "backend-developer"
     assert len(roadmap["steps"]) == 6
     assert any(s["status"] == "achieved" for s in roadmap["steps"])
-    assert all(s["course_id"] is not None for s in roadmap["steps"])
+    assert all(isinstance(s["courses"], list) and len(s["courses"]) >= 1 for s in roadmap["steps"])
+    assert all(s["courses"][0]["course_id"] is not None for s in roadmap["steps"])
 
 
 def test_dataset_seed_loaders_read_real_files():
