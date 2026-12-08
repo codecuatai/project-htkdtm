@@ -14,15 +14,17 @@ from app.core.config import settings
 from app.core.limiter import limiter
 from app.core.logging import get_logger
 from app.core.security import hash_password
-from app.dependencies.auth import require_admin
+from app.dependencies.auth import normalize_role, require_admin
 from app.dependencies.db import get_db
 from app.models.ai_key import AiApiKey
 from app.models.ai_provider_setting import AiProviderSetting
 from app.models.document import Document
 from app.models.enrollment import Enrollment
+from app.models.governance import AuditLog
 from app.models.user import User
 from app.repositories.course_repo import CourseRepository
 from app.repositories.user_repo import UserRepository
+from app.services.audit_service import extract_client_ip, log_audit_event
 from app.schemas.admin import (
     AdminCourseListResponse,
     AdminCourseResponse,
@@ -117,12 +119,44 @@ async def update_user(
                     detail="Cannot demote or deactivate the last active administrator"
                 )
 
+    before_state = {
+        "role": user.role,
+        "is_active": user.is_active,
+        "full_name": user.full_name,
+    }
+    should_invalidate_tokens = False
+
     if payload.role is not None:
-        user.role = payload.role
+        normalized_new_role = normalize_role(payload.role)
+        if normalized_new_role != normalize_role(user.role):
+            should_invalidate_tokens = True
+        user.role = normalized_new_role
     if payload.is_active is not None:
+        if payload.is_active is False and user.is_active is True:
+            should_invalidate_tokens = True
         user.is_active = payload.is_active
     if payload.full_name is not None:
         user.full_name = payload.full_name
+
+    if should_invalidate_tokens:
+        user.token_version = (user.token_version or 0) + 1
+
+    log_audit_event(
+        db,
+        actor_id=current_user.id,
+        actor_role=current_user.role,
+        action="user.update",
+        target_type="user",
+        target_id=user.id,
+        before_state=before_state,
+        after_state={
+            "role": user.role,
+            "is_active": user.is_active,
+            "full_name": user.full_name,
+            "token_invalidated": should_invalidate_tokens,
+        },
+        ip_address=extract_client_ip(request),
+    )
 
     user = await repo.update(user)
     return AdminUserResponse(
@@ -166,7 +200,78 @@ async def delete_user(
                 detail="Cannot delete the last active administrator"
             )
 
+    log_audit_event(
+        db,
+        actor_id=current_user.id,
+        actor_role=current_user.role,
+        action="user.delete",
+        target_type="user",
+        target_id=user.id,
+        before_state={
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active,
+        },
+        after_state={"deleted": True},
+        ip_address=extract_client_ip(request),
+    )
     await repo.delete(user_id)
+
+
+@router.get("/audit-logs")
+@limiter.limit(settings.RATE_LIMIT_ADMIN)
+async def list_audit_logs(
+    request: Request,
+    action: str | None = Query(default=None, max_length=100),
+    target_type: str | None = Query(default=None, max_length=64),
+    actor_id: UUID | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """List sanitized business audit logs. Admin only."""
+    stmt = select(AuditLog)
+    count_stmt = select(func.count(AuditLog.id))
+
+    if action:
+        stmt = stmt.where(AuditLog.action == action.strip())
+        count_stmt = count_stmt.where(AuditLog.action == action.strip())
+    if target_type:
+        stmt = stmt.where(AuditLog.target_type == target_type.strip())
+        count_stmt = count_stmt.where(AuditLog.target_type == target_type.strip())
+    if actor_id:
+        stmt = stmt.where(AuditLog.actor_id == actor_id)
+        count_stmt = count_stmt.where(AuditLog.actor_id == actor_id)
+
+    total = (await db.execute(count_stmt)).scalar() or 0
+    rows = (
+        await db.execute(
+            stmt.order_by(AuditLog.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).scalars().all()
+
+    return {
+        "items": [
+            {
+                "id": str(row.id),
+                "actor_id": str(row.actor_id) if row.actor_id else None,
+                "actor_role": row.actor_role,
+                "action": row.action,
+                "target_type": row.target_type,
+                "target_id": row.target_id,
+                "before_state": row.before_state,
+                "after_state": row.after_state,
+                "reason": row.reason,
+                "ip_address": row.ip_address,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ],
+        "pagination": build_pagination(total, page, page_size),
+    }
 
 
 # ─── Course Management ─────────────────────────────────────────
