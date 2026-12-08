@@ -28,6 +28,16 @@ class Course(Base):
     thumbnail_url: Mapped[str | None] = mapped_column(String(500))
     price_vnd: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(50), default="draft")
+    offer_type: Mapped[str] = mapped_column(
+        String(32), default="INTERNAL", server_default="INTERNAL", nullable=False, index=True
+    )
+    approval_status: Mapped[str] = mapped_column(
+        String(32), default="draft", server_default="draft", nullable=False, index=True
+    )
+    source_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    dataset_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("dataset_versions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     level: Mapped[str] = mapped_column(String(50), default="BEGINNER")
     language: Mapped[str] = mapped_column(String(10), default="en")
     requirements: Mapped[Optional[str]] = mapped_column(Text)

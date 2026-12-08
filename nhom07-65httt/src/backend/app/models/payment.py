@@ -18,12 +18,14 @@ class Payment(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     enrollment_id: Mapped[UUID | None] = mapped_column(ForeignKey("enrollments.id", ondelete="SET NULL"), nullable=True, index=True)
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True)
     student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True)
 
     amount_vnd: Mapped[int] = mapped_column(Integer, nullable=False)
     payment_method: Mapped[str] = mapped_column(String(50), nullable=False)
     transaction_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
     payment_status: Mapped[str] = mapped_column(String(50), default="pending")
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

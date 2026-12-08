@@ -21,6 +21,7 @@ from app.models.analytics import (
 from app.models.announcement import Announcement
 from app.models.category import Category
 from app.models.chat import ChatMessage, ChatSession
+from app.models.commerce import Cart, CartItem, Order, OrderItem, Refund
 from app.models.course import Course
 from app.models.course_chat import CourseChatMessage
 from app.models.course_content import (
@@ -41,6 +42,7 @@ from app.models.document import Document
 from app.models.enrollment import Enrollment
 from app.models.essay import EssaySubmission
 from app.models.flashcard import Flashcard, FlashcardItem
+from app.models.governance import AuditLog, DatasetVersion
 from app.models.lesson_progress import LessonProgress
 from app.models.material_progress import MaterialProgress
 from app.models.model_evaluation import ModelEvaluation
@@ -122,4 +124,11 @@ __all__ = [
     "LearningEvent",
     "CourseReviewLog",
     "CrawlBatch",
+    "Cart",
+    "CartItem",
+    "Order",
+    "OrderItem",
+    "Refund",
+    "DatasetVersion",
+    "AuditLog",
 ]
