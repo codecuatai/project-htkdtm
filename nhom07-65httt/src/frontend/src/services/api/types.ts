@@ -141,7 +141,12 @@ export interface Course {
   category?: Category
   lecturer_id: string
   lecturer?: { id: string; full_name: string | null; avatar_url: string | null }
-  status: 'draft' | 'published' | 'archived'
+  status: 'draft' | 'pending_review' | 'published' | 'rejected' | 'archived'
+  offer_type?: 'INTERNAL' | 'EXTERNAL_REFERENCE'
+  approval_status?: 'draft' | 'pending_review' | 'approved' | 'rejected'
+  source_url?: string | null
+  dataset_version_id?: string | null
+  allowed_action?: 'buy' | 'external_redirect' | 'unavailable'
   level: string
   language: string
   requirements: string | null

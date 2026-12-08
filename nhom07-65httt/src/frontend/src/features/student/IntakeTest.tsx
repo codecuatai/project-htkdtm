@@ -175,7 +175,11 @@ export function IntakeTest() {
       setSubmitting(true)
       try {
         const res = await api.post('/intake/submit', { answers })
-        const serverResult = res.data as IntakeTestResult
+        const raw = res.data as IntakeTestResult & { recommended_track?: string }
+        const serverResult: IntakeTestResult = {
+          ...raw,
+          recommendedTrack: raw.recommendedTrack || raw.recommended_track || '',
+        }
         try {
           localStorage.setItem(storageKey, JSON.stringify(serverResult))
         } catch {

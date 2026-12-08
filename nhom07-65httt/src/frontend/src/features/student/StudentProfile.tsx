@@ -56,6 +56,9 @@ export function StudentProfile() {
   const [showNew, setShowNew] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
+  const [selfDeclaredSkills, setSelfDeclaredSkills] = useState<string[]>([])
+  const [profileLevel, setProfileLevel] = useState<string | null>(null)
+  const [maxBudget, setMaxBudget] = useState<number | null>(null)
 
   useEffect(() => {
     if (user) {
@@ -78,15 +81,32 @@ export function StudentProfile() {
       .then((res) => {
         if (cancelled) return
         const p = res.data as {
-          career_goal?: string
+          career_goal?: string | null
           hours_per_week?: number | null
-          intake_result?: IntakeTestResult | null
+          skills?: string[]
+          self_declared_skills?: string[]
+          level?: string | null
+          max_budget?: number | null
+          intake_result?: (IntakeTestResult & { recommended_track?: string }) | null
         }
         if (p?.career_goal) setLearningGoal(p.career_goal)
         if (p?.hours_per_week) {
           setDailyMinutes(String(Math.max(15, Math.round((p.hours_per_week * 60) / 7))))
         }
-        if (p?.intake_result) setIntakeResult(p.intake_result)
+        if (Array.isArray(p?.self_declared_skills)) {
+          setSelfDeclaredSkills(p.self_declared_skills)
+        } else if (Array.isArray(p?.skills)) {
+          setSelfDeclaredSkills(p.skills)
+        }
+        if (p?.level !== undefined) setProfileLevel(p.level)
+        if (p?.max_budget !== undefined) setMaxBudget(p.max_budget)
+        if (p?.intake_result) {
+          setIntakeResult({
+            ...p.intake_result,
+            recommendedTrack:
+              p.intake_result.recommendedTrack || p.intake_result.recommended_track || '',
+          })
+        }
       })
       .catch(() => {
         try {
@@ -155,16 +175,21 @@ export function StudentProfile() {
     const profileKey = `smartedu_learning_profile_${user?.email || user?.id || 'guest'}`
     const hoursPerWeek = Math.max(1, Math.round((Number(dailyMinutes || 30) * 7) / 60))
     try {
+      const resolvedLevel =
+        intakeResult?.level === 'Nâng cao'
+          ? 'advanced'
+          : intakeResult?.level === 'Trung cấp'
+            ? 'intermediate'
+            : intakeResult?.level === 'Cơ bản'
+              ? 'beginner'
+              : profileLevel
       await api.put('/student/profile', {
         career_goal: learningGoal.trim() || null,
         hours_per_week: hoursPerWeek,
-        level:
-          intakeResult?.level === 'Nâng cao'
-            ? 'advanced'
-            : intakeResult?.level === 'Trung cấp'
-              ? 'intermediate'
-              : 'beginner',
-        skills: [],
+        level: resolvedLevel,
+        skills: selfDeclaredSkills,
+        max_budget: maxBudget,
+        confirm: true,
       })
       localStorage.setItem(
         profileKey,

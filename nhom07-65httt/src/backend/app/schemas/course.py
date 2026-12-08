@@ -75,6 +75,11 @@ class CourseResponse(BaseModel):
     price_vnd: int
     price: int = 0
     status: str
+    offer_type: str = "INTERNAL"
+    approval_status: str = "draft"
+    source_url: str | None = None
+    dataset_version_id: UUID | None = None
+    allowed_action: str = "unavailable"
     level: str | None = "beginner"
     language: str | None = "en"
     requirements: str | None = None
@@ -91,6 +96,16 @@ class CourseResponse(BaseModel):
     category: CategoryBasicResponse | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def compute_allowed_action(self):
+        if (self.offer_type or "").upper() == "EXTERNAL_REFERENCE":
+            self.allowed_action = "external_redirect"
+        elif self.status == "published" or self.approval_status == "approved":
+            self.allowed_action = "buy"
+        else:
+            self.allowed_action = "unavailable"
+        return self
 
 
 class CourseListResponse(BaseModel):

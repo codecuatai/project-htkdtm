@@ -38,7 +38,7 @@ async def vnpay_return(
     enrollment_service = EnrollmentService(enrollment_repo, payment_repo, course_repo)
 
     payment_status = "completed" if result["is_success"] else "failed"
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     if not payment or payment.payment_method != "vnpay" or int(result["amount"]) != payment.amount_vnd:
         logger.warning("VNPay callback order/amount mismatch for txn %s", transaction_id)
         raise HTTPException(status_code=400, detail="Payment order mismatch")
@@ -84,7 +84,7 @@ async def vnpay_ipn(
     course_repo = CourseRepository(db)
 
     # Check if transaction exists
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     if not payment:
         logger.warning(f"VNPay IPN: transaction {transaction_id} not found")
         return {"RspCode": "01", "Message": "Order not found"}
@@ -136,7 +136,7 @@ async def momo_return(
     enrollment_service = EnrollmentService(enrollment_repo, payment_repo, course_repo)
 
     payment_status = "completed" if result["is_success"] else "failed"
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     try:
         callback_amount = int(result.get("amount", 0))
     except (TypeError, ValueError):
@@ -183,7 +183,7 @@ async def momo_ipn(
     course_repo = CourseRepository(db)
 
     # Check if transaction exists
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     if not payment:
         logger.warning(f"MoMo IPN: transaction {transaction_id} not found")
         return {"resultCode": 1001, "message": "Order not found"}

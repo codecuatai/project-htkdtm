@@ -8,7 +8,7 @@ def load_settings(path: str | Path = "config.yaml") -> tuple[dict, Path]:
     values = yaml.safe_load(source.read_text(encoding="utf-8")) if source.exists() else {}
     if not isinstance(values, dict):
         raise ValueError(f"Tệp cấu hình phải có dạng mapping YAML: {source}")
-    project_root = source.parent.parent
+    project_root = source.parent
     return values, project_root
 
 

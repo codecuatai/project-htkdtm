@@ -111,7 +111,9 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 async def verify_internal_key(x_internal_api_key: str = Header(..., alias="X-Internal-API-Key")):
     """Verify the shared internal API key for service-to-service communication."""
-    if not secrets.compare_digest(x_internal_api_key, settings.INTERNAL_API_KEY):
+    if not settings.INTERNAL_API_KEY or not secrets.compare_digest(
+        x_internal_api_key, settings.INTERNAL_API_KEY
+    ):
         raise HTTPException(status_code=403, detail="Forbidden: Invalid Internal API Key")
     return x_internal_api_key
 
@@ -433,13 +435,15 @@ async def chat_ask_stream(
                 ):
                     full_answer += token
                     yield f"data: {_json.dumps({'type': 'token', 'text': token})}\n\n"
-            except Exception as e:
-                yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+            except Exception:
+                logging.getLogger("ai.stream").exception("Error while streaming AI response tokens")
+                yield f"data: {_json.dumps({'type': 'error', 'message': 'Hệ thống AI tạm thời gián đoạn khi sinh câu trả lời. Vui lòng thử lại.'})}\n\n"
 
             yield f"data: {_json.dumps({'type': 'done', 'answer': full_answer})}\n\n"
 
-        except Exception as e:
-            yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+        except Exception:
+            logging.getLogger("ai.stream").exception("Unhandled error in /chat/ask/stream")
+            yield f"data: {_json.dumps({'type': 'error', 'message': 'Đã xảy ra lỗi nội bộ khi xử lý yêu cầu AI.'})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -449,7 +453,9 @@ async def generate_quiz(payload: QuizGenerateRequest, _=Depends(verify_internal_
     """Generate quiz questions from context."""
     from src.agents.quiz import generate_quiz as _generate_quiz
 
-    questions = _generate_quiz(payload.context, payload.quiz_type, payload.question_count)
+    questions = await run_in_threadpool(
+        _generate_quiz, payload.context, payload.quiz_type, payload.question_count
+    )
     return QuizGenerateResponse(
         questions=[
             QuizQuestion(
@@ -471,7 +477,7 @@ async def generate_quiz_from_lesson(payload: QuizGenerateFromLessonRequest, _=De
     from src.agents.retriever import retrieve
 
     # 1. Retrieve chunks from Qdrant associated with the lesson
-    chunks = retrieve(query="", lesson_id=payload.lesson_id, limit=20)
+    chunks = await run_in_threadpool(retrieve, query="", lesson_id=payload.lesson_id, limit=20)
     
     # 2. Combine chunk texts
     retrieved_text = "\n".join([chunk["payload"].get("text", "") for chunk in chunks if chunk.get("payload")])
@@ -489,7 +495,7 @@ async def generate_quiz_from_lesson(payload: QuizGenerateFromLessonRequest, _=De
         context = "No content available. Ask sample general questions."
 
     # 4. Generate quiz questions using the AI agent
-    questions = _generate_quiz(context, "quick", payload.question_count)
+    questions = await run_in_threadpool(_generate_quiz, context, "quick", payload.question_count)
     return QuizGenerateResponse(
         questions=[
             QuizQuestion(
@@ -515,12 +521,13 @@ async def generate_remedial_quiz_endpoint(
     context = payload.lesson_content or ""
     if not context and payload.lesson_id:
         try:
-            chunks = retrieve(query="", lesson_id=payload.lesson_id, limit=10)
+            chunks = await run_in_threadpool(retrieve, query="", lesson_id=payload.lesson_id, limit=10)
             context = "\n".join([c["payload"].get("text", "") for c in chunks if c.get("payload")])
         except Exception:
             context = ""
 
-    questions = _generate_remedial_quiz(
+    questions = await run_in_threadpool(
+        _generate_remedial_quiz,
         missed_questions=payload.missed_questions,
         lesson_content=context,
         lesson_title=payload.lesson_title or "",
@@ -545,7 +552,7 @@ async def generate_flashcards(payload: FlashcardGenerateRequest, _=Depends(verif
     """Generate flashcards from context."""
     from src.agents.flashcard import generate_flashcards as _generate_flashcards
 
-    items = _generate_flashcards(payload.context, payload.set_name, payload.count)
+    items = await run_in_threadpool(_generate_flashcards, payload.context, payload.set_name, payload.count)
     return FlashcardGenerateResponse(
         items=[
             FlashcardItem(id=item["id"], front=item["front"], back=item["back"])
@@ -563,10 +570,16 @@ async def grade_essay(payload: EssayGradeRequest, _=Depends(verify_internal_key)
     context = payload.context or ""
     # Retrieve context from Qdrant if only document_id was provided
     if not context and getattr(payload, "document_id", None):
-        results = retrieve(query=payload.essay_text, document_ids=[payload.document_id], user_id=payload.user_id, limit=5)
-        context = "\n".join([r["payload"]["text"] for r in results]) if results else ""
+        results = await run_in_threadpool(
+            retrieve,
+            query=payload.essay_text,
+            document_ids=[payload.document_id],
+            user_id=payload.user_id,
+            limit=5,
+        )
+        context = "\n".join([(r.get("payload") or {}).get("text", "") for r in results]) if results else ""
 
-    result = _grade_essay(context, payload.essay_text)
+    result = await run_in_threadpool(_grade_essay, context, payload.essay_text)
     return EssayGradeResponse(
         score=result.get("score", 0),
         feedback=result.get("feedback", ""),
@@ -581,7 +594,7 @@ async def generate_mindmap_endpoint(
     """Generate Markdown hierarchy for interactive Mindmap rendering."""
     from src.agents.mindmap import generate_mindmap as _generate_mindmap
 
-    tree = _generate_mindmap(payload.content, payload.title)
+    tree = await run_in_threadpool(_generate_mindmap, payload.content, payload.title)
     return MindmapGenerateResponse(markdown_tree=tree)
 
 

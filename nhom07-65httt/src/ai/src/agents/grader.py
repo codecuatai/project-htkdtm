@@ -21,7 +21,13 @@ def grade_chunks(query: str, chunks: list[dict]) -> dict:
         return {"relevant_chunks": [], "avg_score": 0}
 
     chunks_text = "\n\n".join(
-        [untrusted_text(f"CHUNK_{i}", c["payload"]["text"][:1200]) for i, c in enumerate(chunks)]
+        [
+            untrusted_text(
+                f"CHUNK_{i} (id={c.get('id', i)})",
+                ((c.get("payload") or {}).get("text") or "")[:1200],
+            )
+            for i, c in enumerate(chunks)
+        ]
     )
 
     try:
@@ -54,9 +60,9 @@ def grade_chunks(query: str, chunks: list[dict]) -> dict:
             "relevant_chunks": enrich_relevant_chunks(
                 [
                     {
-                        "id": c["id"],
-                        "text": c["payload"]["text"],
-                        "score": c["score"],
+                        "id": c.get("id", ""),
+                        "text": (c.get("payload") or {}).get("text", ""),
+                        "score": c.get("score", 0.0),
                     }
                     for c in chunks
                 ],
@@ -75,19 +81,25 @@ def enrich_relevant_chunks(relevant: list[dict], retrieved: list[dict]) -> list[
     non-stream workflow (grader_node) and the /chat/ask/stream endpoint.
     """
     meta_by_id: dict[str, dict] = {}
-    for c in retrieved or []:
+    for idx, c in enumerate(retrieved or []):
         payload = c.get("payload", {}) or {}
-        meta_by_id[str(c.get("id", ""))] = {
+        meta = {
             "document_id": payload.get("document_id", ""),
             "page_number": payload.get("page_number"),
             "material_id": payload.get("material_id", ""),
             "course_id": payload.get("course_id", ""),
             "lesson_id": payload.get("lesson_id", ""),
         }
+        raw_id = str(c.get("id", ""))
+        if raw_id:
+            meta_by_id[raw_id] = meta
+        meta_by_id[f"CHUNK_{idx}"] = meta
+        meta_by_id[str(idx)] = meta
 
     enriched = []
     for rc in relevant or []:
-        meta = meta_by_id.get(str(rc.get("id", "")), {})
+        rc_id = str(rc.get("id", "")).strip()
+        meta = meta_by_id.get(rc_id, {})
         merged = dict(rc)
         for k, v in meta.items():
             if not merged.get(k) and v not in (None, ""):

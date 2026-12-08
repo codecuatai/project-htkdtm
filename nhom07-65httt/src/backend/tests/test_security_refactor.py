@@ -144,7 +144,7 @@ def test_momo_cryptographic_verification():
         "transId": 999999,
     }
     raw_data = (
-        f"access_key={momo.access_key}&amount={params['amount']}&"
+        f"accessKey={momo.access_key}&amount={params['amount']}&"
         f"extraData={params['extraData']}&message={params['message']}&"
         f"orderId={params['orderId']}&orderInfo={params['orderInfo']}&"
         f"partnerCode={params['partnerCode']}&requestId={params['requestId']}&"

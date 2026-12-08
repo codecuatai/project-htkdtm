@@ -29,8 +29,7 @@ type PaymentMethod = 'vnpay_sandbox' | 'momo_sandbox'
 
 const COUPON_RATES: Record<string, number> = {
   SMARTEDU10: 0.1,
-  SV2026: 0.15,
-  GIAM20: 0.2,
+  SV2026: 0.2,
 }
 
 export function CartCheckout() {
@@ -85,39 +84,53 @@ export function CartCheckout() {
     setCheckoutError(null)
 
     const fallbackTxn = `SE-${Date.now()}`
+    const normalizedMethod = paymentMethod === 'momo_sandbox' ? 'momo' : 'vnpay'
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `se-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 
     try {
-      const res = await api.post('/orders/checkout', {
-        course_ids: items.map((i) => i.course_id),
-        locked_items: items.map((i) => ({
-          course_id: i.course_id,
-          unit_price: i.locked_unit_price,
-        })),
-        coupon_code: appliedCoupon,
-        payment_method: paymentMethod,
-      })
+      const res = await api.post(
+        '/orders/checkout',
+        {
+          course_ids: items.map((i) => i.course_id),
+          locked_items: items.map((i) => ({
+            course_id: i.course_id,
+            unit_price: i.locked_unit_price,
+          })),
+          coupon_code: appliedCoupon,
+          payment_method: normalizedMethod,
+          idempotency_key: idempotencyKey,
+        },
+        {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }
+      )
 
       const data = res.data as {
         order_id?: string
         transaction_id?: string
+        total_vnd?: number
         payment_url?: string
       }
 
-      if (data?.payment_url) {
+      if (data?.payment_url && /^https?:\/\//i.test(data.payment_url)) {
         window.location.assign(data.payment_url)
         return
       }
 
       const txnId = data?.transaction_id || data?.order_id || fallbackTxn
+      const verifiedTotal = typeof data?.total_vnd === 'number' ? data.total_vnd : finalTotal
       clearCart()
       router.push(
-        `/app/student/payment-result?txn_ref=${encodeURIComponent(txnId)}&amount=${finalTotal}&method=${paymentMethod}`
+        `/app/student/payment-result?txn_ref=${encodeURIComponent(txnId)}&amount=${verifiedTotal}&method=${normalizedMethod}`
       )
-    } catch {
-      // Fallback to sandbox verification page (never fakes success on client)
-      router.push(
-        `/app/student/payment-result?txn_ref=${encodeURIComponent(fallbackTxn)}&amount=${finalTotal}&method=${paymentMethod}`
-      )
+    } catch (err: unknown) {
+      const detail =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        'Không thể tạo đơn hàng. Vui lòng kiểm tra lại khóa học trong giỏ và thử lại.'
+      setCheckoutError(detail)
     } finally {
       setSubmitting(false)
     }

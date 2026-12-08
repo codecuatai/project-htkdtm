@@ -22,6 +22,7 @@ Hướng dẫn cài đặt, Docker Compose và biến môi trường được đ
 - [Chat & RAG](api/chat-and-rag.md)
 - [Công cụ học tập AI](api/study-tools.md)
 - [Quản trị hệ thống](api/admin.md)
+- [SmartEdu Core (Hồ sơ, Gợi ý, Thương mại an toàn, Kiểm toán & Dataset)](api/smartedu-core.md)
 
 ## Hướng Dẫn & Tham Khảo (`guides/`)
 - [Hướng dẫn Commit & Tạo Pull Request vào nhánh `dev`](guides/git-commit-and-pr-guide.md)

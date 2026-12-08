@@ -34,9 +34,15 @@ export const LEVEL_LABELS: Record<CourseLevel, string> = {
 
 export function normalizeCourseMeta(rawCourse: Course): NormalizedCourseMeta {
   const course = rawCourse as ExtendedCourse
+  const offerType = (course.offer_type || '').toUpperCase()
   const rawType = (course.course_type || course.source_type || '').toLowerCase()
-  const externalUrl = course.external_url || course.source_url || null
-  const isExternal = rawType === 'external' || rawType === 'reference' || Boolean(externalUrl)
+  const externalUrl = course.source_url || course.external_url || null
+  const isExternal =
+    offerType === 'EXTERNAL_REFERENCE' ||
+    course.allowed_action === 'external_redirect' ||
+    rawType === 'external' ||
+    rawType === 'reference' ||
+    Boolean(externalUrl)
 
   const rawLevel = (course.level || '').toLowerCase()
   let level: CourseLevel = 'beginner'
@@ -68,10 +74,17 @@ export function normalizeCourseMeta(rawCourse: Course): NormalizedCourseMeta {
           ? [course.category.name]
           : []
 
+  const isApprovedInternal =
+    !isExternal &&
+    (course.allowed_action
+      ? course.allowed_action === 'buy'
+      : course.status === 'published' &&
+        (!course.approval_status || course.approval_status === 'approved'))
+
   return {
     kind: isExternal ? 'external' : 'internal',
     isExternal,
-    isApprovedInternal: !isExternal && course.status === 'published',
+    isApprovedInternal,
     sourceName: course.source_name || course.provider || 'Nguồn tham khảo ngoài',
     externalUrl,
     level,
