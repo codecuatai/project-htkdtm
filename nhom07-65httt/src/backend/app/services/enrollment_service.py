@@ -64,7 +64,7 @@ class EnrollmentService:
         if payment_status not in {"completed", "failed"}:
             raise ValueError("Unsupported payment status")
 
-        payment = await self.payment_repo.get_by_transaction_id(transaction_id)
+        payment = await self.payment_repo.get_by_transaction_id(transaction_id, for_update=True)
 
         if not payment:
             return None, None

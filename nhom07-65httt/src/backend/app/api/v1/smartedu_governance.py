@@ -2,9 +2,9 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,6 +12,7 @@ from app.dependencies.auth import ensure_owner_or_admin, require_admin, require_
 from app.dependencies.db import get_db
 from app.models.course import Course
 from app.models.course_content import Lesson, Section
+from app.models.governance import DatasetVersion
 from app.models.smartedu import CourseReviewLog, CrawlBatch
 from app.models.user import User
 from app.scripts.seed_smartedu_courses import seed_smartedu_data
@@ -26,6 +27,12 @@ class SubmitReviewRequest(BaseModel):
 
 class RejectCourseRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=1000)
+
+
+class CrawlBatchIngestRequest(BaseModel):
+    batch_code: str = Field(..., min_length=3, max_length=128)
+    source_name: str = Field(..., min_length=2, max_length=255)
+    records: list[dict[str, Any]] = Field(default_factory=list)
 
 
 @router.post("/courses/{course_id}/submit-review")
@@ -296,6 +303,84 @@ async def review_crawl_batch(
     return _serialize_batch(batch)
 
 
+@router.post("/admin/crawl-batches/ingest", status_code=status.HTTP_201_CREATED)
+async def ingest_crawl_batch(
+    request: Request,
+    payload: CrawlBatchIngestRequest,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = Depends(require_admin),
+) -> dict[str, Any]:
+    existing = (
+        await db.execute(select(CrawlBatch).where(CrawlBatch.batch_code == payload.batch_code))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Batch '{payload.batch_code}' đã tồn tại.",
+        )
+
+    total = len(payload.records)
+    clean = sum(
+        1
+        for r in payload.records
+        if (r.get("quality_status") or "approved_candidate") == "approved_candidate"
+        and not r.get("quality_flags")
+    )
+    flagged = max(0, total - clean)
+
+    batch = CrawlBatch(
+        batch_code=payload.batch_code.strip(),
+        source_name=payload.source_name.strip(),
+        status="staging",
+        total_records=total,
+        clean_records=clean,
+        flagged_records=flagged,
+        records_json=payload.records,
+    )
+    db.add(batch)
+    log_audit_event(
+        db,
+        actor_id=admin_user.id,
+        actor_role=admin_user.role,
+        action="crawl_batch.ingest",
+        target_type="crawl_batch",
+        target_id=batch.batch_code,
+        before_state=None,
+        after_state={
+            "source_name": batch.source_name,
+            "total_records": total,
+            "clean_records": clean,
+            "flagged_records": flagged,
+        },
+        ip_address=extract_client_ip(request),
+    )
+    await db.commit()
+    await db.refresh(batch)
+    return _serialize_batch(batch)
+
+
+@router.get("/admin/crawl-batches/{batch_code}/records")
+async def list_crawl_batch_records(
+    batch_code: str,
+    quality_status: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> dict[str, Any]:
+    batch = (
+        await db.execute(select(CrawlBatch).where(CrawlBatch.batch_code == batch_code))
+    ).scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy batch crawl.")
+
+    records = list(batch.records_json or [])
+    if quality_status:
+        target_qs = quality_status.strip().lower()
+        records = [
+            r for r in records if str(r.get("quality_status", "")).strip().lower() == target_qs
+        ]
+    return {"batch_code": batch.batch_code, "total": len(records), "items": records}
+
+
 @router.post("/admin/crawl-batches/{batch_code}/publish")
 async def publish_crawl_batch(
     request: Request,
@@ -315,9 +400,25 @@ async def publish_crawl_batch(
         "published_by": batch.published_by,
     }
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    version = f"v{now.strftime('%Y.%m.%d')}-{batch.batch_code[-2:]}"
+    version = f"v{now.strftime('%Y.%m.%d')}-{batch.batch_code[-4:]}"
+
+    # Deactivate previous active dataset versions and create new active DatasetVersion
+    await db.execute(update(DatasetVersion).values(is_active=False))
+    dv = DatasetVersion(
+        version_tag=version,
+        source_summary=batch.source_name,
+        record_count=batch.clean_records,
+        is_active=True,
+        published_by=admin_user.id,
+        notes=f"Published from crawl batch {batch.batch_code} (clean={batch.clean_records}, flagged={batch.flagged_records})",
+        published_at=now,
+    )
+    db.add(dv)
+    await db.flush()
+
     batch.status = "published"
     batch.dataset_version = version
+    batch.dataset_version_id = dv.id
     batch.published_by = admin_user.full_name or admin_user.email
     batch.published_at = now
     if not batch.reviewed_by:
@@ -327,12 +428,15 @@ async def publish_crawl_batch(
         actor_id=admin_user.id,
         actor_role=admin_user.role,
         action="crawl_batch.publish",
-        target_type="crawl_batch",
-        target_id=batch.batch_code,
+        target_type="dataset_version",
+        target_id=dv.version_tag,
         before_state=before_state,
         after_state={
             "status": batch.status,
             "dataset_version": batch.dataset_version,
+            "dataset_version_id": str(dv.id),
+            "is_active": True,
+            "clean_records": batch.clean_records,
             "published_by": batch.published_by,
         },
         ip_address=extract_client_ip(request),
@@ -340,3 +444,29 @@ async def publish_crawl_batch(
     await db.commit()
     await db.refresh(batch)
     return _serialize_batch(batch)
+
+
+@router.get("/admin/dataset-versions")
+async def list_dataset_versions(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> dict[str, Any]:
+    rows = (
+        await db.execute(select(DatasetVersion).order_by(DatasetVersion.created_at.desc()))
+    ).scalars().all()
+    return {
+        "items": [
+            {
+                "id": str(dv.id),
+                "version_tag": dv.version_tag,
+                "source_summary": dv.source_summary,
+                "record_count": dv.record_count,
+                "is_active": dv.is_active,
+                "published_by": str(dv.published_by) if dv.published_by else None,
+                "notes": dv.notes,
+                "published_at": dv.published_at.isoformat() if dv.published_at else None,
+            }
+            for dv in rows
+        ],
+        "total": len(rows),
+    }

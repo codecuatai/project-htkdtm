@@ -21,9 +21,10 @@ router = APIRouter()
 class StudentProfileUpdate(BaseModel):
     career_goal: str | None = Field(default=None, max_length=255)
     skills: list[str] = Field(default_factory=list)
-    level: str = Field(default="beginner", max_length=50)
+    level: str | None = Field(default=None, max_length=50)
     max_budget: int | None = Field(default=None, ge=0)
     hours_per_week: int | None = Field(default=None, ge=0, le=168)
+    confirm: bool = Field(default=True)
 
 
 class IntakeSubmitRequest(BaseModel):
@@ -33,21 +34,30 @@ class IntakeSubmitRequest(BaseModel):
 def _serialize_profile(profile: StudentLearningProfile | None) -> dict[str, Any]:
     if profile is None:
         return {
-            "career_goal": "",
+            "career_goal": None,
             "skills": [],
-            "level": "beginner",
+            "self_declared_skills": [],
+            "intake_skills": [],
+            "level": None,
             "max_budget": None,
             "hours_per_week": None,
             "intake_result": None,
+            "confirmed_at": None,
             "updated_at": None,
         }
+    self_skills = list(profile.skills_json or [])
+    intake_skills = list(profile.intake_skills_json or [])
+    combined_skills = list(dict.fromkeys([*self_skills, *intake_skills]))
     return {
-        "career_goal": profile.career_goal or "",
-        "skills": list(profile.skills_json or []),
-        "level": profile.level or "beginner",
+        "career_goal": profile.career_goal,
+        "skills": combined_skills,
+        "self_declared_skills": self_skills,
+        "intake_skills": intake_skills,
+        "level": profile.level,
         "max_budget": profile.max_budget,
         "hours_per_week": profile.hours_per_week,
         "intake_result": profile.intake_result_json,
+        "confirmed_at": profile.confirmed_at.isoformat() if profile.confirmed_at else None,
         "updated_at": profile.updated_at.isoformat() if profile.updated_at else None,
     }
 
@@ -75,24 +85,30 @@ async def upsert_student_profile(
     )
     profile = res.scalar_one_or_none()
     cleaned_skills = [s.strip() for s in payload.skills if s and s.strip()]
+    normalized_level = (payload.level or "").strip().lower() or None
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     if profile is None:
         profile = StudentLearningProfile(
             user_id=current_user.id,
             career_goal=(payload.career_goal or "").strip() or None,
             skills_json=cleaned_skills,
-            level=payload.level.strip().lower() or "beginner",
+            intake_skills_json=[],
+            level=normalized_level,
             max_budget=payload.max_budget,
             hours_per_week=payload.hours_per_week,
+            confirmed_at=now if payload.confirm else None,
         )
         db.add(profile)
     else:
         profile.career_goal = (payload.career_goal or "").strip() or None
         profile.skills_json = cleaned_skills
-        profile.level = payload.level.strip().lower() or "beginner"
+        profile.level = normalized_level
         profile.max_budget = payload.max_budget
         profile.hours_per_week = payload.hours_per_week
-        profile.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        if payload.confirm:
+            profile.confirmed_at = now
+        profile.updated_at = now
 
     await db.commit()
     await db.refresh(profile)
@@ -146,15 +162,15 @@ async def submit_intake_test(
         profile = StudentLearningProfile(
             user_id=current_user.id,
             career_goal=evaluation["recommended_track"],
-            skills_json=evaluation["achieved_skill_names"],
+            skills_json=[],
+            intake_skills_json=list(evaluation["achieved_skill_names"]),
             level=evaluation["level_code"],
             intake_result_json=result_record,
+            confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
         )
         db.add(profile)
     else:
-        existing_skills = list(profile.skills_json or [])
-        merged = list(dict.fromkeys([*existing_skills, *evaluation["achieved_skill_names"]]))
-        profile.skills_json = merged
+        profile.intake_skills_json = list(dict.fromkeys(evaluation["achieved_skill_names"]))
         profile.level = evaluation["level_code"]
         if not profile.career_goal:
             profile.career_goal = evaluation["recommended_track"]

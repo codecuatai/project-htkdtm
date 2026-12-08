@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.dependencies.auth import get_current_user
 from app.dependencies.db import get_db
 from app.models.course import Course
+from app.models.governance import DatasetVersion
 from app.models.smartedu import StudentLearningProfile
 from app.models.user import User
 from app.schemas.model_evaluation import (
@@ -161,6 +162,7 @@ def _score_courses_for_student(
                 f"Lưu ý: học phí ({course.price_vnd:,}đ) vượt ngân sách tối đa ({max_budget:,}đ)."
             )
 
+        is_external = (course.offer_type or "INTERNAL").upper() == "EXTERNAL_REFERENCE"
         scored.append(
             {
                 "rank": 0,
@@ -168,9 +170,10 @@ def _score_courses_for_student(
                 "title": course.title,
                 "description": course.description or "",
                 "price": int(course.price_vnd or 0),
-                "is_external": False,
-                "source_name": "SmartEdu Internal",
-                "external_url": None,
+                "offer_type": "EXTERNAL_REFERENCE" if is_external else "INTERNAL",
+                "is_external": is_external,
+                "source_name": "External Reference" if is_external else "SmartEdu Internal",
+                "external_url": course.source_url if is_external else None,
                 "level_label": _level_label_vi(course.level),
                 "match_score": max(40, min(99, total)),
                 "scores": {"S": s_score, "G": g_score, "L": l_score},
@@ -211,10 +214,19 @@ async def get_student_recommendations(
         )
         courses = list(courses_res.scalars().all())
 
+    active_dv = (
+        await db.execute(
+            select(DatasetVersion)
+            .where(DatasetVersion.is_active.is_(True))
+            .order_by(DatasetVersion.published_at.desc())
+        )
+    ).scalars().first()
+
     items = _score_courses_for_student(courses, profile, model_version, top_k)
     return {
         "run_id": str(uuid4()),
         "model_version": model_version,
+        "dataset_version": active_dv.version_tag if active_dv else "internal-seed",
         "missing_fields": missing_fields,
         "items": items,
     }

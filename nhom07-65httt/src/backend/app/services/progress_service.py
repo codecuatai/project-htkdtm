@@ -1,7 +1,11 @@
 """Progress service."""
 
+from datetime import datetime, timezone
 from uuid import UUID
 
+from sqlalchemy import func, select
+
+from app.models.course_content import Lesson, Quiz, QuizAttempt, Section
 from app.models.material_progress import MaterialProgress
 from app.repositories.course_material_repo import CourseMaterialRepository
 from app.repositories.enrollment_repo import EnrollmentRepository
@@ -10,6 +14,7 @@ from app.repositories.progress_repo import ProgressRepository
 
 class ProgressService:
     COMPLETION_THRESHOLD = 80
+    FINAL_QUIZ_PASS_SCORE = 70.0
 
     def __init__(
         self,
@@ -67,6 +72,32 @@ class ProgressService:
 
         return percent
 
+    async def has_passed_required_quizzes(
+        self, enrollment_id: UUID, course_id: UUID
+    ) -> bool:
+        """Require final/course quiz score >= 70/100 when the course has quizzes."""
+        db = self.enrollment_repo.db
+        quiz_ids_res = await db.execute(
+            select(Quiz.id)
+            .join(Lesson, Quiz.lesson_id == Lesson.id)
+            .join(Section, Lesson.section_id == Section.id)
+            .where(Section.course_id == course_id)
+        )
+        quiz_ids = list(quiz_ids_res.scalars().all())
+        if not quiz_ids:
+            return True
+
+        best_score = (
+            await db.execute(
+                select(func.max(QuizAttempt.score)).where(
+                    QuizAttempt.enrollment_id == enrollment_id,
+                    QuizAttempt.quiz_id.in_(quiz_ids),
+                    QuizAttempt.completed_at.is_not(None),
+                )
+            )
+        ).scalar()
+        return best_score is not None and float(best_score) >= self.FINAL_QUIZ_PASS_SCORE
+
     async def is_enrollment_complete(
         self, enrollment_id: UUID, total_lessons: int = 0, completed_lessons: int = 0
     ) -> bool:
@@ -82,4 +113,22 @@ class ProgressService:
             return False
 
         completed = completed_materials + completed_lessons
-        return completed == total
+        if completed < total:
+            return False
+
+        return await self.has_passed_required_quizzes(enrollment_id, enrollment.course_id)
+
+    async def sync_enrollment_completion(
+        self, enrollment_id: UUID, total_lessons: int = 0, completed_lessons: int = 0
+    ) -> bool:
+        """Mark enrollment completed only when 100% lessons/materials and quiz >= 70/100 pass."""
+        is_complete = await self.is_enrollment_complete(
+            enrollment_id, total_lessons=total_lessons, completed_lessons=completed_lessons
+        )
+        enrollment = await self.enrollment_repo.get_by_id(enrollment_id)
+        if enrollment and is_complete and enrollment.status != "completed":
+            enrollment.status = "completed"
+            enrollment.progress_percent = 100
+            enrollment.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            await self.enrollment_repo.db.commit()
+        return is_complete
