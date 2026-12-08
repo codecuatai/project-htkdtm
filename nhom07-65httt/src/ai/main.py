@@ -436,13 +436,13 @@ async def chat_ask_stream(
                     full_answer += token
                     yield f"data: {_json.dumps({'type': 'token', 'text': token})}\n\n"
             except Exception:
-                logger.exception("Error while streaming AI response tokens")
+                logging.getLogger("ai.stream").exception("Error while streaming AI response tokens")
                 yield f"data: {_json.dumps({'type': 'error', 'message': 'Hệ thống AI tạm thời gián đoạn khi sinh câu trả lời. Vui lòng thử lại.'})}\n\n"
 
             yield f"data: {_json.dumps({'type': 'done', 'answer': full_answer})}\n\n"
 
         except Exception:
-            logger.exception("Unhandled error in /chat/ask/stream")
+            logging.getLogger("ai.stream").exception("Unhandled error in /chat/ask/stream")
             yield f"data: {_json.dumps({'type': 'error', 'message': 'Đã xảy ra lỗi nội bộ khi xử lý yêu cầu AI.'})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
