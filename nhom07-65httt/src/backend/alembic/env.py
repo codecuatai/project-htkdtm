@@ -61,6 +61,17 @@ from app.models import (  # noqa: F401
     FactEnrollment,
     FactLearningDaily,
     FactRecommendationEvent,
+    StudentLearningProfile,
+    LearningEvent,
+    CourseReviewLog,
+    CrawlBatch,
+    Cart,
+    CartItem,
+    Order,
+    OrderItem,
+    Refund,
+    DatasetVersion,
+    AuditLog,
 )
 
 # this is the Alembic Config object, which provides

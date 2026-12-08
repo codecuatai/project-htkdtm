@@ -23,10 +23,12 @@ class StudentLearningProfile(Base):
     )
     career_goal: Mapped[str | None] = mapped_column(String(255), nullable=True)
     skills_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    level: Mapped[str] = mapped_column(String(50), default="beginner", nullable=False)
+    intake_skills_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    level: Mapped[str | None] = mapped_column(String(50), nullable=True)
     max_budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
     hours_per_week: Mapped[int | None] = mapped_column(Integer, nullable=True)
     intake_result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
@@ -81,6 +83,11 @@ class CrawlBatch(Base):
     clean_records: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     flagged_records: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     dataset_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dataset_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("dataset_versions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     published_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
