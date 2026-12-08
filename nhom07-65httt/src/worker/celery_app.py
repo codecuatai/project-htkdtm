@@ -72,8 +72,9 @@ if analytics_etl_interval <= 0:
 
 celery_app.conf.beat_schedule = {
     "analytics-etl-periodic": {
-        "task": "run_analytics_etl_task",
+        "task": "run_analytics_etl_batch",
         "schedule": analytics_etl_interval,
+        "kwargs": {},
     }
 }
 

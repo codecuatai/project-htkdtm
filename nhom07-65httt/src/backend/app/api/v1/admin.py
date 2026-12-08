@@ -159,6 +159,11 @@ async def update_user(
     )
 
     user = await repo.update(user)
+    try:
+        cache = RedisCache(await get_redis_client())
+        await cache.delete(f"cache:profile:{user.id}")
+    except Exception:
+        pass
     return AdminUserResponse(
         id=user.id,
         email=user.email,
@@ -363,8 +368,8 @@ async def delete_course(
 @limiter.limit(settings.RATE_LIMIT_ADMIN)
 async def list_users(
     request: Request,
-    page: int = 1,
-    page_size: int = 20,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):

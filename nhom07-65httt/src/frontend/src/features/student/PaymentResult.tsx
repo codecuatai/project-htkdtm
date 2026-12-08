@@ -44,7 +44,12 @@ export function PaymentResult() {
       const payload = res.data as {
         status?: string
         verified?: boolean
+        amount_vnd?: number
         message?: string
+      }
+
+      if (typeof payload?.amount_vnd === 'number' && Number.isFinite(payload.amount_vnd)) {
+        setAmount(payload.amount_vnd)
       }
 
       const normalized = (payload?.status || '').toLowerCase()

@@ -100,12 +100,16 @@ class VNPayService:
             is_valid = False
 
         response_code = params.get("vnp_ResponseCode", "99")
+        try:
+            amount_vnd = int(params.get("vnp_Amount", 0)) / 100
+        except (TypeError, ValueError):
+            amount_vnd = 0
 
         return {
             "is_valid": is_valid,
             "is_success": response_code == "00",
             "transaction_id": params.get("vnp_TxnRef"),
-            "amount": int(params.get("vnp_Amount", 0)) / 100,
+            "amount": amount_vnd,
             "response_code": response_code,
             "message": self._get_response_message(response_code),
             "bank_code": params.get("vnp_BankCode"),
@@ -221,7 +225,7 @@ class MoMoService:
         received_signature = params.get("signature", "")
 
         raw_data = (
-            f"access_key={self.access_key}&amount={params.get('amount')}&"
+            f"accessKey={self.access_key}&amount={params.get('amount')}&"
             f"extraData={params.get('extraData', '')}&message={params.get('message', '')}&"
             f"orderId={params.get('orderId')}&orderInfo={params.get('orderInfo', '')}&"
             f"partnerCode={self.partner_code}&requestId={params.get('requestId')}&"
@@ -239,7 +243,11 @@ class MoMoService:
         else:
             is_valid = False
 
-        result_code = params.get("resultCode", 99)
+        raw_result_code = params.get("resultCode", 99)
+        try:
+            result_code = int(raw_result_code)
+        except (TypeError, ValueError):
+            result_code = 99
 
         return {
             "is_valid": is_valid,

@@ -24,6 +24,7 @@ from app.schemas import (
     PaymentIntentRequest,
     PaymentIntentResponse,
 )
+from app.services.commerce_service import assert_course_purchasable
 from app.services.course_service import CourseService
 from app.services.enrollment_service import EnrollmentService
 from app.services.payment_gateway_service import get_momo_service, get_vnpay_service
@@ -85,8 +86,7 @@ async def create_payment_intent(
     if not course:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
 
-    if course.status != "published":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Course is not available for enrollment")
+    assert_course_purchasable(course)
 
     enrollment_repo = EnrollmentRepository(db)
     existing = await enrollment_repo.get_active_enrollment(current_user.id, course_id)

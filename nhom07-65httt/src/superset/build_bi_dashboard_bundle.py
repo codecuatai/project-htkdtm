@@ -145,7 +145,7 @@ DATASETS: dict[str, dict[str, object]] = {
     },
     "v_bi_d3_learning_summary": {
         "description": "D3 - ghi danh, hoàn thành cohort 30 ngày và điểm quiz có trọng số.",
-        "columns": COMMON_COLUMNS
+        "columns": [c for c in COMMON_COLUMNS if c["column_name"] != "metric_status"]
         + [
             column("enrollment_count", "BIGINT", measure=True),
             column("mature_30d_enrollment_count", "BIGINT", measure=True),

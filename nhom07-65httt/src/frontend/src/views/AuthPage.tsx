@@ -108,6 +108,9 @@ function AuthShell({ variant }: { variant: Variant }) {
     (user: { role?: string } | null) => {
       if (
         fromPath &&
+        fromPath.startsWith('/') &&
+        !fromPath.startsWith('//') &&
+        !fromPath.startsWith('/\\') &&
         !fromPath.includes('/login') &&
         !fromPath.includes('/register') &&
         !fromPath.includes('/welcome')

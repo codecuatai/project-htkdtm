@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List
 from uuid import UUID
 
@@ -21,8 +21,10 @@ from app.dependencies.course_auth import (
 from app.models import (
     Answer,
     Enrollment,
+    Lesson,
     Question,
     Quiz,
+    Section,
     QuizAttempt,
 )
 from app.models.user import User
@@ -628,10 +630,36 @@ async def submit_quiz_attempt(
     attempt.max_score = 100
     attempt.passed = passed
     attempt.answers_detail = details
-    attempt.completed_at = datetime.now()
+    attempt.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     await db.commit()
     await db.refresh(attempt)
+
+    if passed and attempt.enrollment_id:
+        from app.repositories.course_material_repo import CourseMaterialRepository
+        from app.repositories.enrollment_repo import EnrollmentRepository
+        from app.repositories.lesson_progress_repo import LessonProgressRepository
+        from app.repositories.progress_repo import ProgressRepository
+        from app.services.progress_service import ProgressService
+
+        total_lessons_count = (
+            await db.execute(
+                select(func.count(Lesson.id))
+                .join(Section, Lesson.section_id == Section.id)
+                .where(Section.course_id == course.id)
+            )
+        ).scalar() or 0
+        lp_repo = LessonProgressRepository(db)
+        completed_lessons_count = len(await lp_repo.get_completed_lesson_ids(attempt.enrollment_id))
+        progress_svc = ProgressService(
+            ProgressRepository(db), CourseMaterialRepository(db), EnrollmentRepository(db)
+        )
+        await progress_svc.sync_enrollment_completion(
+            attempt.enrollment_id,
+            total_lessons=total_lessons_count,
+            completed_lessons=completed_lessons_count,
+        )
+
     return attempt
 
 

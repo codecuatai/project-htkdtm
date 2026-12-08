@@ -51,13 +51,13 @@ def is_greeting_query(query: str) -> bool:
     candidates = {text, ascii_text}
     if candidates & set(_GREETING_PATTERNS):
         return True
-    # Single-word short greeting (<= 10 chars, no question words)
-    if re.search(
-        r"\b(gi|nao|sao|the nao|la gi|tai sao|bao nhieu|khi nao|o dau|what|why|how|when|where|which|who)\b",
-        ascii_text,
-    ):
-        return False
-    return len(text.split()) <= 3 and len(text) <= 20
+    # Match greeting prefix + polite Vietnamese particle (e.g. "chào bạn ơi", "hi ạ")
+    for pattern in _GREETING_PATTERNS:
+        if ascii_text.startswith(f"{pattern} ") and len(ascii_text.split()) <= 3:
+            remainder = ascii_text[len(pattern) + 1:].strip()
+            if remainder in {"oi", "a", "nha", "nhe", "ban", "ban oi", "ad", "ai", "bot"}:
+                return True
+    return False
 
 
 def classify_intent(query: str) -> dict:

@@ -499,8 +499,6 @@ class EtlBatchLog(Base):
     source_name: Mapped[str] = mapped_column(String(64), nullable=False)
     environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
     dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    dataset_version: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    environment: Mapped[str] = mapped_column(String(16), default="SANDBOX", nullable=False)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

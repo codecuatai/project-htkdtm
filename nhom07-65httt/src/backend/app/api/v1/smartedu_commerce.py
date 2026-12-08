@@ -3,10 +3,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.cache import RedisCache, get_redis_client
 from app.core.config import settings
 from app.dependencies.auth import ensure_owner_or_admin, get_current_user, normalize_role
 from app.dependencies.db import get_db
@@ -328,7 +330,7 @@ async def checkout_cart_order(
                     student_id=current_user.id,
                     course_id=course.id,
                     payment_amount_vnd=order_item.final_price_vnd,
-                    payment_status="completed",
+                    payment_status="paid",
                     payment_method=method,
                     transaction_id=order_ref if idx == 0 else f"{order_ref}-{idx + 1}",
                     status="active",
@@ -337,7 +339,7 @@ async def checkout_cart_order(
                 await db.flush()
             else:
                 enrollment.status = "active"
-                enrollment.payment_status = "completed"
+                enrollment.payment_status = "paid"
             enrolled_course_ids.append(str(course.id))
 
         txn_id = order_ref if idx == 0 else f"{order_ref}-{idx + 1}"
@@ -386,7 +388,35 @@ async def checkout_cart_order(
         ip_address=extract_client_ip(request),
     )
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        if idem_key:
+            existing_payment = (
+                await db.execute(select(Payment).where(Payment.idempotency_key == idem_key))
+            ).scalar_one_or_none()
+            if existing_payment and existing_payment.student_id == current_user.id:
+                return {
+                    "order_id": existing_payment.transaction_id,
+                    "order_uuid": str(existing_payment.order_id) if existing_payment.order_id else None,
+                    "transaction_id": existing_payment.transaction_id,
+                    "status": existing_payment.payment_status,
+                    "total_vnd": existing_payment.amount_vnd,
+                    "enrolled_course_ids": [str(existing_payment.course_id)],
+                    "payment_url": None,
+                    "idempotent_replay": True,
+                }
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Giao dịch hoặc ghi danh bị trùng lặp, vui lòng thử lại.",
+        )
+
+    try:
+        cache = RedisCache(await get_redis_client())
+        await cache.delete(f"cache:enrollments:{current_user.id}")
+    except Exception:
+        pass
 
     return {
         "order_id": order_ref,
@@ -455,25 +485,50 @@ async def refund_order(
             detail=f"Chỉ hỗ trợ hoàn tiền cho đơn đã thanh toán (trạng thái hiện tại: {order.status}).",
         )
 
-    payment = (
-        await db.execute(
-            select(Payment)
-            .where(Payment.order_id == order.id)
-            .order_by(Payment.created_at.asc())
-            .with_for_update()
+    payments = list(
+        (
+            await db.execute(
+                select(Payment)
+                .where(Payment.order_id == order.id)
+                .order_by(Payment.created_at.asc())
+                .with_for_update()
+            )
         )
-    ).scalars().first()
-    if payment is None:
+        .scalars()
+        .all()
+    )
+    if not payments:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy giao dịch thanh toán gắn với đơn hàng.",
         )
+    payment = payments[0]
+
+    # Validate order_item_id belongs to this order when specified
+    if payload.order_item_id is not None:
+        valid_item_ids = {item.id for item in (order.items or [])}
+        if payload.order_item_id not in valid_item_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="order_item_id không thuộc đơn hàng này.",
+            )
+
+    # Prevent duplicate pending refunds or cumulative refunds exceeding order total
+    payment_ids = [p.id for p in payments]
+    existing_refund_sum = (
+        await db.execute(
+            select(func.coalesce(func.sum(Refund.amount_vnd), 0)).where(
+                Refund.payment_id.in_(payment_ids),
+                Refund.status.in_(["pending", "completed"]),
+            )
+        )
+    ).scalar() or 0
 
     refund_amount = payload.amount_vnd if payload.amount_vnd is not None else order.total_vnd
-    if refund_amount <= 0 or refund_amount > order.total_vnd:
+    if refund_amount <= 0 or (existing_refund_sum + refund_amount) > order.total_vnd:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Số tiền hoàn không hợp lệ hoặc vượt quá tổng giá trị đơn hàng.",
+            detail="Số tiền hoàn không hợp lệ hoặc tổng tiền hoàn vượt quá giá trị đơn hàng.",
         )
 
     is_admin = normalize_role(current_user.role) == "admin"
@@ -494,7 +549,20 @@ async def refund_order(
 
     if is_admin:
         order.status = "refunded"
-        payment.payment_status = "refunded"
+        enrollment_ids = []
+        for p in payments:
+            p.payment_status = "refunded"
+            if p.enrollment_id:
+                enrollment_ids.append(p.enrollment_id)
+        if enrollment_ids:
+            enrs = (
+                await db.execute(
+                    select(Enrollment).where(Enrollment.id.in_(enrollment_ids)).with_for_update()
+                )
+            ).scalars().all()
+            for enr in enrs:
+                enr.status = "cancelled"
+                enr.payment_status = "refunded"
 
     log_audit_event(
         db,
@@ -516,6 +584,12 @@ async def refund_order(
 
     await db.commit()
     await db.refresh(refund)
+    if is_admin:
+        try:
+            cache = RedisCache(await get_redis_client())
+            await cache.delete(f"cache:enrollments:{order.user_id}")
+        except Exception:
+            pass
     return {
         "refund_id": str(refund.id),
         "order_id": str(order.id),
@@ -533,10 +607,14 @@ async def verify_payment_status(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
+    escaped_ref = txn_ref.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     res = await db.execute(
         select(Payment).where(
             Payment.student_id == current_user.id,
-            Payment.transaction_id.like(f"{txn_ref}%"),
+            or_(
+                Payment.transaction_id == txn_ref,
+                Payment.transaction_id.like(f"{escaped_ref}-%", escape="\\"),
+            ),
         )
     )
     payments = list(res.scalars().all())

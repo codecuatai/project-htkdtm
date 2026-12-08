@@ -31,7 +31,7 @@ def generate_quiz_by_course_task(
             results = search_similar(
                 query_vector,
                 course_id=course_id,
-                material_ids=lesson_ids,
+                lesson_ids=lesson_ids,
                 limit=15
             )
         else:

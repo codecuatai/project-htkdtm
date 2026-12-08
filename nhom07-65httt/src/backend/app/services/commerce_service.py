@@ -19,7 +19,7 @@ def assert_course_purchasable(course: Course) -> None:
 
     approval = (course.approval_status or "").strip().lower()
     course_status = (course.status or "").strip().lower()
-    if approval != "approved" and course_status != "published":
+    if approval != "approved" or course_status != "published":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(

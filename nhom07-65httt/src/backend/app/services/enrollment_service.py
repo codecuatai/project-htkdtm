@@ -72,10 +72,10 @@ class EnrollmentService:
         # Payment states are terminal. This prevents a delayed/replayed failed
         # callback from revoking access after a verified successful payment,
         # and prevents a later callback from resurrecting a failed order.
-        if payment.payment_status == "completed":
+        if payment.payment_status in {"completed", "paid"}:
             enrollment = await self.enrollment_repo.get_by_id(payment.enrollment_id) if payment.enrollment_id else None
             return enrollment, payment
-        if payment.payment_status == "failed":
+        if payment.payment_status in {"failed", "refunded"}:
             return None, payment
 
         paid_at = datetime.now(timezone.utc).replace(tzinfo=None) if payment_status == "completed" else None
