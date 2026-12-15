@@ -122,7 +122,8 @@ class RedisCache:
 
     @staticmethod
     def cache_key_categories_tree() -> str:
-        return "cache:categories:tree"
+        # Version the serialized tree so older partial trees are not reused.
+        return "cache:categories:tree:v2"
 
     @staticmethod
     def cache_key_enrollments(user_id: Any) -> str:

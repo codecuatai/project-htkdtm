@@ -3,8 +3,6 @@
 from uuid import UUID
 
 from sqlalchemy import delete, select
-from sqlalchemy.orm import selectinload
-
 from app.models.category import Category
 from app.repositories.base import BaseRepository
 
@@ -31,15 +29,6 @@ class CategoryRepository(BaseRepository):
     async def get_all(self) -> list[Category]:
         result = await self.db.execute(
             select(Category)
-            .order_by(Category.name)
-        )
-        return list(result.scalars().all())
-
-    async def get_with_children(self) -> list[Category]:
-        result = await self.db.execute(
-            select(Category)
-            .options(selectinload(Category.children))
-            .where(Category.parent_id.is_(None))
             .order_by(Category.name)
         )
         return list(result.scalars().all())

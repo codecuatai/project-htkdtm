@@ -38,6 +38,7 @@ class CategoryTreeResponse(BaseModel):
     description: str | None = None
     icon: str | None = None
     image_url: str | None = None
-    children: list["CategoryTreeResponse"] = []
+    parent_id: UUID | None = None
+    children: list["CategoryTreeResponse"] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

@@ -39,7 +39,9 @@ class CategoryService:
         return await self.repo.get_all()
 
     async def get_tree(self) -> list[Category]:
-        return await self.repo.get_with_children()
+        # Return flat rows; the API builds the nested response in memory so
+        # async SQLAlchemy never attempts a lazy relationship load per node.
+        return await self.repo.get_all()
 
     async def update(
         self,

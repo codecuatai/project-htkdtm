@@ -18,7 +18,6 @@ interface CategoryTree {
   icon: string | null
   image_url: string | null
   parent_id: string | null
-  created_at: string | null
   children?: CategoryTree[]
 }
 
@@ -35,6 +34,7 @@ export function AdminCategories() {
   const toast = useToast()
   const [tree, setTree] = useState<CategoryTree[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingCategory, setEditingCategory] = useState<CategoryItem | null>(null)
@@ -51,11 +51,23 @@ export function AdminCategories() {
 
   const fetchTree = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const res = await categoriesApi.getTree()
-      setTree(res.data as unknown as CategoryTree[])
-    } catch {
-      toast({ type: 'error', title: 'Không thể tải danh mục' })
+      setTree(Array.isArray(res.data) ? res.data as unknown as CategoryTree[] : [])
+    } catch (e: unknown) {
+      const err = e as { response?: { status?: number; data?: { detail?: string } } }
+      const statusCode = err.response?.status
+      const detail = err.response?.data?.detail
+      const message = statusCode === 401
+        ? 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử tải danh mục.'
+        : statusCode === 403
+          ? 'Tài khoản hiện tại không có quyền xem danh mục quản trị.'
+          : statusCode
+            ? `${detail || 'Máy chủ không tải được danh mục'} (HTTP ${statusCode}). Thao tác tải không xóa dữ liệu đã lưu.`
+            : 'Không kết nối được máy chủ. Thao tác tải không xóa dữ liệu đã lưu.'
+      setLoadError(message)
+      toast({ type: 'error', title: 'Không thể tải danh mục', message })
     } finally {
       setLoading(false)
     }
@@ -180,9 +192,23 @@ export function AdminCategories() {
 
       <Card>
         <div className="p-4">
-          {loading ? (
+          {loadError && tree.length > 0 && (
+            <div role="alert" className="mb-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {loadError} Danh sách đang hiển thị dữ liệu đã tải trước đó.
+            </div>
+          )}
+          {loading && tree.length === 0 ? (
             <div className="space-y-2">
               {[1,2,3].map(i => <div key={i} className="h-10 bg-muted rounded-lg animate-pulse" />)}
+            </div>
+          ) : loadError && tree.length === 0 ? (
+            <div role="alert" className="flex flex-col items-center py-10 gap-3 text-center">
+              <Layers className="h-8 w-8 text-destructive" />
+              <div>
+                <p className="text-sm font-medium text-foreground">Chưa tải được danh sách danh mục</p>
+                <p className="mt-1 max-w-xl text-sm text-muted-foreground">{loadError}</p>
+              </div>
+              <Button variant="outline" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={fetchTree} loading={loading}>Thử tải lại</Button>
             </div>
           ) : tree.length === 0 ? (
             <div className="flex flex-col items-center py-12 gap-2">

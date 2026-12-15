@@ -36,16 +36,30 @@ def _to_response(category) -> CategoryResponse:
     )
 
 
-def _to_tree_response(category) -> CategoryTreeResponse:
-    return CategoryTreeResponse(
-        id=category.id,
-        name=category.name,
-        slug=category.slug,
-        description=category.description,
-        icon=category.icon,
-        image_url=category.image_url,
-        children=[_to_tree_response(c) for c in category.children] if hasattr(category, 'children') else [],
-    )
+def _to_tree_response(categories) -> list[CategoryTreeResponse]:
+    """Build a category tree from flat rows without triggering async lazy loads."""
+    nodes = {
+        category.id: CategoryTreeResponse(
+            id=category.id,
+            name=category.name,
+            slug=category.slug,
+            description=category.description,
+            icon=category.icon,
+            image_url=category.image_url,
+            parent_id=category.parent_id,
+            children=[],
+        )
+        for category in categories
+    }
+    roots = []
+    for category in categories:
+        node = nodes[category.id]
+        parent = nodes.get(category.parent_id)
+        if parent is not None and parent.id != node.id:
+            parent.children.append(node)
+        else:
+            roots.append(node)
+    return roots
 
 
 @router.get("", response_model=list[CategoryResponse])
@@ -75,7 +89,7 @@ async def get_category_tree(
     repo = CategoryRepository(db)
     service = CategoryService(repo)
     categories = await service.get_tree()
-    response = [_to_tree_response(c) for c in categories]
+    response = _to_tree_response(categories)
     await cache.set(cache_key, [r.model_dump(mode="json") for r in response], ttl=settings.REDIS_CACHE_TTL_CATEGORIES)
     return response
 
