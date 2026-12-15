@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     FACEBOOK_APP_ID: str = ""
     FACEBOOK_APP_SECRET: str = ""
 
+    # Superset BI embedding (admin-only guest tokens)
+    SUPERSET_URL: str = "http://superset:8088"
+    SUPERSET_PUBLIC_URL: str = "http://localhost:8088"
+    SUPERSET_ADMIN_USER: str = "admin"
+    SUPERSET_ADMIN_PASSWORD: str = ""
 
     CORS_ORIGINS: Any = ["http://localhost:5173", *sorted(REQUIRED_CORS_ORIGINS)]
     FRONTEND_URL: str = "https://learninghubs.tech"

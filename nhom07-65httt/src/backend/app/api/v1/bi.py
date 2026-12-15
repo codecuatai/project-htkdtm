@@ -1,0 +1,99 @@
+"""Admin-only Superset embedding: issues short-lived guest tokens."""
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from app.core.config import settings
+from app.core.limiter import limiter
+from app.core.logging import get_logger
+from app.dependencies.auth import require_admin
+from app.models.user import User
+
+logger = get_logger("app.api.bi")
+router = APIRouter()
+
+DASHBOARD_KEYS = {"d1", "d2", "d3"}
+
+
+async def _superset_login(client: httpx.AsyncClient) -> str:
+    resp = await client.post(
+        "/api/v1/security/login",
+        json={
+            "username": settings.SUPERSET_ADMIN_USER,
+            "password": settings.SUPERSET_ADMIN_PASSWORD,
+            "provider": "db",
+            "refresh": False,
+        },
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+
+
+@router.get("/embed")
+@limiter.limit(settings.RATE_LIMIT_ADMIN)
+async def bi_embed(
+    request: Request,
+    dashboard: str = Query("d1"),
+    current_user: User = Depends(require_admin),
+):
+    """Return what the frontend needs to embed a Superset dashboard."""
+    key = dashboard.lower()
+    if key not in DASHBOARD_KEYS:
+        raise HTTPException(status_code=400, detail="Unknown dashboard")
+    if not settings.SUPERSET_ADMIN_PASSWORD:
+        raise HTTPException(status_code=503, detail="BI service is not configured")
+
+    try:
+        async with httpx.AsyncClient(base_url=settings.SUPERSET_URL, timeout=60) as client:
+            token = await _superset_login(client)
+            auth = {"Authorization": f"Bearer {token}"}
+
+            listed = await client.get(
+                "/api/v1/dashboard/",
+                params={"q": f"(filters:!((col:dashboard_title,opr:ct,value:'{key.upper()} -')),page_size:20)"},
+                headers=auth,
+            )
+            listed.raise_for_status()
+            results = listed.json().get("result", [])
+            if not results:
+                raise HTTPException(status_code=404, detail="Dashboard not found")
+            dash_id = results[0]["id"]
+
+            embedded = await client.get(f"/api/v1/dashboard/{dash_id}/embedded", headers=auth)
+            if embedded.status_code == 200:
+                embedded_uuid = embedded.json()["result"]["uuid"]
+            else:
+                created = await client.post(
+                    f"/api/v1/dashboard/{dash_id}/embedded",
+                    json={"allowed_domains": []},
+                    headers=auth,
+                )
+                created.raise_for_status()
+                embedded_uuid = created.json()["result"]["uuid"]
+
+            guest = await client.post(
+                "/api/v1/security/guest_token/",
+                json={
+                    "user": {
+                        "username": f"bi-{current_user.id}",
+                        "first_name": "BI",
+                        "last_name": "Viewer",
+                    },
+                    "resources": [{"type": "dashboard", "id": embedded_uuid}],
+                    "rls": [],
+                },
+                headers=auth,
+            )
+            guest.raise_for_status()
+            guest_token = guest.json()["token"]
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        logger.error("Superset embed failed: %s", exc)
+        raise HTTPException(status_code=502, detail="BI service unavailable") from exc
+
+    return {
+        "superset_url": settings.SUPERSET_PUBLIC_URL.rstrip("/"),
+        "dashboard_id": embedded_uuid,
+        "guest_token": guest_token,
+    }

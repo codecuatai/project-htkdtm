@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@react-oauth/google": "^0.12.1",
+    "@superset-ui/embedded-sdk": "^0.4.0",
     "axios": "^1.16.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.17.0",

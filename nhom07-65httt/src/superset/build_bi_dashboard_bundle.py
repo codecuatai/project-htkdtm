@@ -303,6 +303,9 @@ DASHBOARDS = [
 
 
 def analytics_database_uri() -> str:
+    override = os.environ.get("SUPERSET_ANALYTICS_DATABASE_URI")
+    if override:
+        return override
     password = os.environ["ANALYTICS_RO_PASSWORD"]
     database_name = os.environ.get("DB_NAME", "learning_hub")
     return (

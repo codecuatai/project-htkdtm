@@ -5,6 +5,7 @@ from app.api.v1 import (
     admin,
     audio,
     auth,
+    bi,
     categories,
     chat,
     courses,
@@ -73,6 +74,7 @@ api_router.include_router(adaptive.router, prefix="/adaptive", tags=["adaptive"]
 api_router.include_router(mindmap.router, tags=["mindmap"])
 api_router.include_router(audio.router, tags=["audio"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
+api_router.include_router(bi.router, prefix="/admin/bi", tags=["admin-bi"])
 api_router.include_router(notifications_router, prefix="/notifications", tags=["notifications"])
 api_router.include_router(wishlist_router, prefix="/wishlist", tags=["wishlist"])
 api_router.include_router(announcements_router, tags=["announcements"])
