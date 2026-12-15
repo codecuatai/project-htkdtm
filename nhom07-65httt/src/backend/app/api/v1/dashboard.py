@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.progress import _count_lessons_by_course
 from app.core.cache import RedisCache
 from app.dependencies.auth import get_current_user
 from app.dependencies.db import get_db
@@ -22,10 +21,7 @@ from app.models.lesson_progress import LessonProgress
 from app.models.material_progress import MaterialProgress
 from app.models.social_chat import SocialChatMember
 from app.models.user import User
-from app.repositories.course_material_repo import CourseMaterialRepository
 from app.repositories.enrollment_repo import EnrollmentRepository
-from app.repositories.lesson_progress_repo import LessonProgressRepository
-from app.repositories.progress_repo import ProgressRepository
 from app.schemas.dashboard import (
     DashboardActivity,
     DashboardCourseProgress,
@@ -36,7 +32,6 @@ from app.schemas.dashboard import (
     StreakLeaderboardResponse,
     StreakMilestone,
 )
-from app.services.progress_service import ProgressService
 
 router = APIRouter(tags=["dashboard"])
 
