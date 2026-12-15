@@ -55,7 +55,7 @@ function normalizePublicApiUrl(raw?: string): string {
 const nextConfig: NextConfig = {
   output: 'standalone',
   images: {
-    unoptimized: true,
+    formats: ['image/avif', 'image/webp'],
   },
   env: {
     NEXT_PUBLIC_API_URL: normalizePublicApiUrl(process.env.NEXT_PUBLIC_API_URL || process.env.VITE_API_URL),

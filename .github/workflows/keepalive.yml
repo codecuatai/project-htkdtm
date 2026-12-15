@@ -1,0 +1,17 @@
+name: Keep Heroku Dynos Warm
+
+on:
+  schedule:
+    # Every 15 minutes during Vietnam active hours (06:00-00:59 UTC+7 -> 23:00-17:59 UTC)
+    - cron: '*/15 0-17,23 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping API and AI health endpoints
+        run: |
+          curl -fsS --max-time 20 "https://learninghubs-api-3fdfcd0a3a60.herokuapp.com/health" > /dev/null || true
+          curl -fsS --max-time 20 "https://learninghubs-ai-0f766ec62121.herokuapp.com/health" > /dev/null || true

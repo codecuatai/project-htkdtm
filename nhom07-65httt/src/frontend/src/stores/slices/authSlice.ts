@@ -136,6 +136,29 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
         }
       },
       restoreSession: async () => {
+        if (typeof window !== 'undefined') {
+          const publicPaths = ['/login', '/register', '/welcome', '/forgot-password', '/reset-password']
+          const isPublic = publicPaths.some((p) => window.location.pathname === p || window.location.pathname.startsWith(`${p}/`))
+          const hasSessionHint = (() => {
+            try {
+              return window.sessionStorage.getItem('lh_has_session') === '1'
+            } catch {
+              return false
+            }
+          })()
+          if (isPublic && !hasSessionHint) {
+            set((state) => ({
+              auth: {
+                ...state.auth,
+                isAuthenticated: false,
+                isLoadingUser: false,
+                token: null,
+                user: null,
+              }
+            }), false, 'auth/restoreSession/skipPublic')
+            return
+          }
+        }
         try {
           const res = await authApi.refresh()
           setAccessToken(res.data.access_token)

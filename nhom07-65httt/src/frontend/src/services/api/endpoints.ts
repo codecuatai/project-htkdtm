@@ -352,7 +352,7 @@ export const authApi = {
 export const documentsApi = {
   list: (page = 1, pageSize = 20) =>
     api.get<{ items: DocumentItem[]; total: number; page: number; page_size: number }>(
-      '/documents/', { params: { page, page_size: pageSize } }
+      '/documents', { params: { page, page_size: pageSize } }
     ),
   get: (id: string) => api.get<DocumentItem>(`/documents/${id}`),
   upload: (file: File, title?: string, onUploadProgress?: (percent: number) => void) => {
