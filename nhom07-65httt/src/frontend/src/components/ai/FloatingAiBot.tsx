@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -9,11 +8,22 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
 import { Maximize2, Minimize2, Plus, Sparkles, X } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
-import { ChatPanel } from '../../features/chat/ChatPanel'
 import { cn } from '../../utils/cn'
+
+const ChatPanel = dynamic(
+  () => import('../../features/chat/ChatPanel').then((module) => module.ChatPanel),
+  {
+    loading: () => (
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+        Đang khởi tạo trợ lý AI...
+      </div>
+    ),
+  }
+)
 
 const BOT_SIZE = 72
 const MARGIN = 16
@@ -325,15 +335,7 @@ export function FloatingAiBot() {
 
           {/* Embedded AI Chat Panel */}
           <div className="flex-1 min-h-0 overflow-hidden [&>div]:rounded-none [&>div]:border-0 [&>div]:shadow-none">
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  Đang khởi tạo trợ lý AI...
-                </div>
-              }
-            >
-              <ChatPanel />
-            </Suspense>
+            <ChatPanel />
           </div>
         </div>
       )}

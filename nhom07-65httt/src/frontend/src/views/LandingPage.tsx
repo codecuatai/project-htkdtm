@@ -398,8 +398,10 @@ export function LandingPage() {
               {/* Framed Hero Visual */}
               <div className="relative rounded-3xl overflow-hidden border border-border/80 dark:border-primary/30 bg-slate-950 shadow-2xl shadow-primary/15 group">
                 <img
-                  src="/images/landing/hero-workspace.jpg"
+                  src="/images/landing/hero-workspace.webp"
                   alt="Không gian học tập đa phương thức AI Learning Hub"
+                  fetchPriority="high"
+                  decoding="async"
                   className="w-full h-auto aspect-[16/10] object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                 />
                 {/* Subtle vignette gradient for legibility of overlaid glass badges */}
@@ -517,8 +519,10 @@ export function LandingPage() {
           <div className="md:col-span-4 rounded-3xl border border-border/80 bg-surface-elevated overflow-hidden hover:border-primary/40 hover:shadow-lift transition-all group flex flex-col">
             <div className="relative h-56 sm:h-64 w-full overflow-hidden bg-slate-950">
               <img
-                src="/images/landing/feature-rag.jpg"
+                src="/images/landing/feature-rag.webp"
                 alt="Gia sư AI Đa phương thức Multimodal RAG"
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/10 to-transparent" />
@@ -557,8 +561,10 @@ export function LandingPage() {
           <div className="md:col-span-2 rounded-3xl border border-border/80 bg-surface-elevated overflow-hidden hover:border-accent/40 hover:shadow-lift transition-all group flex flex-col">
             <div className="relative h-56 sm:h-64 w-full overflow-hidden bg-slate-950">
               <img
-                src="/images/landing/feature-quiz.jpg"
+                src="/images/landing/feature-quiz.webp"
                 alt="Sinh Trắc Nghiệm và Flashcard Tức Thì"
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
@@ -585,8 +591,10 @@ export function LandingPage() {
           <div className="md:col-span-2 rounded-3xl border border-border/80 bg-surface-elevated overflow-hidden hover:border-warning/40 hover:shadow-lift transition-all group flex flex-col">
             <div className="relative h-48 w-full overflow-hidden bg-slate-950">
               <img
-                src="/images/landing/feature-radar.jpg"
+                src="/images/landing/feature-radar.webp"
                 alt="Chẩn Đoán Lỗ Hổng Kiến Thức AI Radar"
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent" />
@@ -1214,8 +1222,10 @@ export function LandingPage() {
                 <div className="lg:col-span-6 relative">
                   <div className="relative rounded-2xl overflow-hidden border border-border/80 shadow-xl">
                     <img
-                      src="/images/landing/persona-student.jpg"
+                      src="/images/landing/persona-student.webp"
                       alt="Sinh viên tự học thông minh cùng Learning Hub AI"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-auto aspect-[4/3] object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent pointer-events-none" />
@@ -1275,8 +1285,10 @@ export function LandingPage() {
                 <div className="lg:col-span-6 relative">
                   <div className="relative rounded-2xl overflow-hidden border border-border/80 shadow-xl">
                     <img
-                      src="/images/landing/persona-lecturer.jpg"
+                      src="/images/landing/persona-lecturer.webp"
                       alt="Giảng viên quản lý lớp học và phân tích học tập với Learning Hub AI"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-auto aspect-[4/3] object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent pointer-events-none" />
@@ -1427,9 +1439,11 @@ export function LandingPage() {
         <div className="rounded-3xl border border-primary/30 bg-slate-950 p-8 sm:p-16 text-center space-y-6 shadow-2xl shadow-primary/15 relative overflow-hidden">
           {/* Blended Background Visual */}
           <img
-            src="/images/landing/hero-workspace.jpg"
+            src="/images/landing/hero-workspace.webp"
             alt=""
             aria-hidden="true"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 w-full h-full object-cover opacity-25 mix-blend-luminosity pointer-events-none"
           />
           <div className="absolute inset-0 bg-gradient-to-br from-fuchsia-950/90 via-slate-950/85 to-pink-950/90 pointer-events-none" />

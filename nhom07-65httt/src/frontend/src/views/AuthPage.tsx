@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { GoogleOAuthProvider } from '@react-oauth/google'
 import {
   ArrowRight,
   ArrowLeft,
@@ -28,6 +29,8 @@ import { cn } from '../utils/cn'
 
 type Variant = 'login' | 'register'
 type Role = 'student' | 'lecturer'
+
+const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || ''
 
 // ── Facebook SDK types (module-level) ──────────────────────────────────────
 interface FBAuthResponse {
@@ -829,9 +832,11 @@ function AuthShell({ variant }: { variant: Variant }) {
 }
 
 export function LoginPage() {
-  return <AuthShell variant="login" />
+  const page = <AuthShell variant="login" />
+  return googleClientId ? <GoogleOAuthProvider clientId={googleClientId}>{page}</GoogleOAuthProvider> : page
 }
 
 export function RegisterPage() {
-  return <AuthShell variant="register" />
+  const page = <AuthShell variant="register" />
+  return googleClientId ? <GoogleOAuthProvider clientId={googleClientId}>{page}</GoogleOAuthProvider> : page
 }

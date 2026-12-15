@@ -1,15 +1,29 @@
 'use client'
 
+import dynamic from 'next/dynamic'
+import { usePathname } from 'next/navigation'
 import { useEffect, type ReactNode } from 'react'
-import { GoogleOAuthProvider } from '@react-oauth/google'
 import { ErrorBoundary } from '../common/ErrorBoundary'
 import { ThemeProvider } from '../ui/ThemeProvider'
 import { ToastContainer } from '../ui/Toast'
-import { FloatingAiBot } from '../ai/FloatingAiBot'
 import { useAppStore } from '../../stores/appStore'
 import { setRateLimitListener } from '../../services/api'
 
-const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || ''
+const FloatingAiBot = dynamic(
+  () => import('../ai/FloatingAiBot').then((module) => module.FloatingAiBot),
+  { ssr: false }
+)
+
+function AppFloatingAiBot() {
+  const pathname = usePathname() ?? ''
+  const user = useAppStore((state) => state.auth.user)
+
+  if (!user || !pathname.startsWith('/app') || pathname.startsWith('/app/student/chat')) {
+    return null
+  }
+
+  return <FloatingAiBot />
+}
 
 export function Providers({ children }: { children: ReactNode }) {
   const restoreSession = useAppStore((s) => s.auth.restoreSession)
@@ -29,17 +43,11 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeProvider>
       <ErrorBoundary>
         {children}
-        <FloatingAiBot />
+        <AppFloatingAiBot />
         <ToastContainer />
       </ErrorBoundary>
     </ThemeProvider>
   )
 
-  if (!googleClientId) return appContent
-
-  return (
-    <GoogleOAuthProvider clientId={googleClientId}>
-      {appContent}
-    </GoogleOAuthProvider>
-  )
+  return appContent
 }
