@@ -43,6 +43,7 @@ export function AdminCategories() {
 
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
+  const [imageUrl, setImageUrl] = useState('')
   const [description, setDescription] = useState('')
   const [parentId, setParentId] = useState<string>('')
   const [editName, setEditName] = useState('')
@@ -67,30 +68,43 @@ export function AdminCategories() {
 
   const allCategories = flattenTreeItems(tree)
 
-  const generateSlug = (n: string) =>
-    n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
+  const generateSlug = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/gi, 'd')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
 
   const handleCreate = async () => {
     if (!name.trim()) {
       toast({ type: 'warning', title: 'Vui lòng nhập tên danh mục' })
       return
     }
-    const autoSlug = slug || generateSlug(name)
+    const autoSlug = generateSlug(name)
+    if (!autoSlug) {
+      toast({ type: 'warning', title: 'Không tạo được slug từ tên danh mục' })
+      return
+    }
     setSaving(true)
     try {
       await categoriesApi.create({
         name: name.trim(),
         slug: autoSlug,
         description: description.trim() || undefined,
+        image_url: imageUrl.trim() || undefined,
         parent_id: parentId || undefined,
       })
       toast({ type: 'success', title: 'Tạo danh mục thành công' })
       setShowCreateModal(false)
-      setName(''); setSlug(''); setDescription(''); setParentId('')
+      setName(''); setSlug(''); setImageUrl(''); setDescription(''); setParentId('')
       fetchTree()
     } catch (e: unknown) {
-      const err = e as { response?: { data?: { detail?: string } } }
-      toast({ type: 'error', title: err?.response?.data?.detail || 'Không thể tạo danh mục' })
+      const err = e as { response?: { data?: { detail?: string | Array<{ msg?: string }> } } }
+      const detail = err?.response?.data?.detail
+      const message = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map(item => item.msg).filter(Boolean).join(', ') : ''
+      toast({ type: 'error', title: message || 'Không thể tạo danh mục' })
     } finally {
       setSaving(false)
     }
@@ -141,12 +155,13 @@ export function AdminCategories() {
     setParentId(parentId)
     setName('')
     setSlug('')
+    setImageUrl('')
     setDescription('')
     setShowCreateModal(true)
   }
 
   const resetCreate = () => {
-    setName(''); setSlug(''); setDescription(''); setParentId('')
+    setName(''); setSlug(''); setImageUrl(''); setDescription(''); setParentId('')
     setShowCreateModal(true)
   }
 
@@ -196,11 +211,15 @@ export function AdminCategories() {
         <div className="space-y-4">
           <div>
             <label className="text-sm font-medium text-foreground block mb-1">Tên danh mục *</label>
-            <Input value={name} onChange={setName} placeholder="vd: Lập trình Web" onBlur={() => !slug && setSlug(generateSlug(name))} />
+            <Input value={name} onChange={value => { setName(value); setSlug(generateSlug(value)) }} placeholder="vd: Lập trình Web" onBlur={() => setSlug(generateSlug(name))} maxLength={100} />
           </div>
           <div>
-            <label className="text-sm font-medium text-foreground block mb-1">Đường dẫn (Slug)</label>
-            <Input value={slug} onChange={setSlug} placeholder="tự động tạo" />
+            <label className="text-sm font-medium text-foreground block mb-1">Slug danh mục</label>
+            <Input value={slug} onChange={setSlug} placeholder="lap-trinh-web" hint="Slug được tạo tự động. URL ảnh nhập ở ô bên dưới." maxLength={100} readOnly />
+          </div>
+          <div>
+            <label className="text-sm font-medium text-foreground block mb-1">URL ảnh danh mục</label>
+            <Input type="url" value={imageUrl} onChange={setImageUrl} placeholder="https://example.com/category.jpg" maxLength={500} />
           </div>
           <div>
             <label className="text-sm font-medium text-foreground block mb-1">Mô tả</label>

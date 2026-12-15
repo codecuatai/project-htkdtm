@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import RedisCache
@@ -104,17 +105,28 @@ async def create_category(
     repo = CategoryRepository(db)
     service = CategoryService(repo)
 
-    existing = await service.get_by_slug(payload.slug)
-    if existing:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Category slug already exists")
+    if await service.get_by_slug(payload.slug):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Đường dẫn danh mục đã tồn tại")
+    if await repo.get_by_name(payload.name.strip()):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tên danh mục đã tồn tại")
+    if payload.parent_id and not await service.get_by_id(payload.parent_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Danh mục cha không tồn tại")
 
-    category = await service.create(
-        name=payload.name,
-        slug=payload.slug,
-        description=payload.description,
-        icon=payload.icon,
-        parent_id=payload.parent_id,
-    )
+    try:
+        category = await service.create(
+            name=payload.name.strip(),
+            slug=payload.slug.strip(),
+            description=payload.description,
+            icon=payload.icon,
+            image_url=payload.image_url,
+            parent_id=payload.parent_id,
+        )
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tên hoặc đường dẫn danh mục đã được sử dụng",
+        ) from exc
     await RedisCache().delete_pattern("cache:categories:*")
     return _to_response(category)
 

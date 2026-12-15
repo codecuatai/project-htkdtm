@@ -9,7 +9,7 @@ class CategoryBase(BaseModel):
     slug: str = Field(max_length=100)
     description: str | None = None
     icon: str | None = None
-    image_url: str | None = None
+    image_url: str | None = Field(default=None, max_length=500)
     parent_id: UUID | None = None
 
 
@@ -21,7 +21,7 @@ class CategoryUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=100)
     description: str | None = None
     icon: str | None = None
-    image_url: str | None = None
+    image_url: str | None = Field(default=None, max_length=500)
 
 
 class CategoryResponse(CategoryBase):

@@ -53,11 +53,17 @@ export function AdminBI() {
           iframe.style.border = '0'
         }
         if (!cancelled) setRequestState({ key: requestKey, error: null })
-      } catch {
+      } catch (error: unknown) {
         if (!cancelled) {
+          const status = (error as { response?: { status?: number } })?.response?.status
+          const errorMessage = status === 503
+            ? 'BI chưa được cấu hình trên máy chủ. Cần cấu hình Superset và mật khẩu quản trị cho API.'
+            : status === 404
+              ? 'Không tìm thấy dashboard BI. Hãy chạy bootstrap/import dashboard cho Superset.'
+              : 'Không thể kết nối dashboard BI. Hãy kiểm tra Superset đang chạy, địa chỉ Superset mở được từ trình duyệt và cấu hình CORS/nhúng dashboard.'
           setRequestState({
             key: requestKey,
-            error: 'Không tải được dashboard BI. Dịch vụ Superset có thể đang khởi động (30–60 giây), vui lòng thử lại.',
+            error: errorMessage,
           })
         }
       }

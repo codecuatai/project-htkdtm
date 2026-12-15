@@ -3,6 +3,18 @@ import os
 
 SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
 
+_default_cors_origins = [
+    "https://learninghubs.tech",
+    "https://www.learninghubs.tech",
+    "http://localhost:13000",
+    "http://localhost:3000",
+]
+_extra_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("SUPERSET_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
 # Metadata DB: Postgres in production (Heroku disk is ephemeral), SQLite locally.
 _meta_uri = os.environ.get("SUPERSET_METADATA_DATABASE_URI", "")
 if _meta_uri.startswith("postgres://"):
@@ -34,12 +46,7 @@ CORS_OPTIONS = {
     "supports_credentials": True,
     "allow_headers": ["*"],
     "resources": ["*"],
-    "origins": [
-        "https://learninghubs.tech",
-        "https://www.learninghubs.tech",
-        "http://localhost:13000",
-        "http://localhost:3000",
-    ],
+    "origins": list(dict.fromkeys([*_default_cors_origins, *_extra_cors_origins])),
 }
 OVERRIDE_HTTP_HEADERS = {"X-Frame-Options": "ALLOWALL"}
 SESSION_COOKIE_SAMESITE = "None"
