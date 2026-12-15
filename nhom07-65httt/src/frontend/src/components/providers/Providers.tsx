@@ -9,7 +9,7 @@ import { FloatingAiBot } from '../ai/FloatingAiBot'
 import { useAppStore } from '../../stores/appStore'
 import { setRateLimitListener } from '../../services/api'
 
-const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || 'dummy-google-client-id'
+const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || ''
 
 export function Providers({ children }: { children: ReactNode }) {
   const restoreSession = useAppStore((s) => s.auth.restoreSession)
@@ -25,15 +25,21 @@ export function Providers({ children }: { children: ReactNode }) {
     restoreSession()
   }, [restoreSession])
 
+  const appContent = (
+    <ThemeProvider>
+      <ErrorBoundary>
+        {children}
+        <FloatingAiBot />
+        <ToastContainer />
+      </ErrorBoundary>
+    </ThemeProvider>
+  )
+
+  if (!googleClientId) return appContent
+
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
-      <ThemeProvider>
-        <ErrorBoundary>
-          {children}
-          <FloatingAiBot />
-          <ToastContainer />
-        </ErrorBoundary>
-      </ThemeProvider>
+      {appContent}
     </GoogleOAuthProvider>
   )
 }

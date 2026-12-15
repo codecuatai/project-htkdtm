@@ -317,14 +317,16 @@ export const dashboardApi = {
 }
 
 export const authApi = {
+  oauthProviders: () =>
+    api.get<{ google_client_id: string | null; facebook_app_id: string | null }>('/auth/providers'),
   register: (data: { email: string; password: string; full_name?: string; role?: string }) =>
     api.post<AuthResponse>('/auth/register', data),
   login: (data: { email: string; password: string }) =>
     api.post<AuthResponse>('/auth/login', data),
-  googleLogin: (idToken: string) =>
-    api.post<AuthResponse>('/auth/google', { id_token: idToken }),
-  facebookLogin: (accessToken: string) =>
-    api.post<AuthResponse>('/auth/facebook', { access_token: accessToken }),
+  googleLogin: (idToken: string, role: 'student' | 'lecturer' = 'student') =>
+    api.post<AuthResponse>('/auth/google', { id_token: idToken, role }),
+  facebookLogin: (accessToken: string, role: 'student' | 'lecturer' = 'student') =>
+    api.post<AuthResponse>('/auth/facebook', { access_token: accessToken, role }),
   refresh: () =>
     api.post<{ access_token: string; refresh_token: string | null }>('/auth/refresh', {}),
   me: () => api.get<AuthUser>('/auth/me'),

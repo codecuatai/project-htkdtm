@@ -91,6 +91,16 @@ async def create_payment_intent(
     enrollment_repo = EnrollmentRepository(db)
     existing = await enrollment_repo.get_active_enrollment(current_user.id, course_id)
     if existing:
+        # The free-enrollment transaction may have committed even if the
+        # browser lost its response. Treat a retry as success so the student
+        # can proceed to the course instead of seeing a false failure.
+        if course.price_vnd == 0:
+            await RedisCache().delete(f"cache:enrollments:{current_user.id}")
+            return PaymentIntentResponse(
+                payment_url="",
+                transaction_id=existing.transaction_id or f"enrollment-{existing.id}",
+                amount_vnd=0,
+            )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already enrolled in this course")
 
     transaction_id = f"{payload.payment_method}_{uuid.uuid4()}"

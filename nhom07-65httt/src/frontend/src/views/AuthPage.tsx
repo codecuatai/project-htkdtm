@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useGoogleLogin } from '@react-oauth/google'
 import { useAppStore } from '../stores/appStore'
+import { authApi } from '../services/api/endpoints'
 import { Button } from '../components/ui/Button'
 import { AuthInput } from '../components/auth/AuthInput'
 import { SocialLoginButton } from '../components/auth/SocialLoginButton'
@@ -52,6 +53,34 @@ const getFbWindow = (): FacebookWindow | undefined =>
 const lecturerBlurb =
   'Tài khoản Giảng viên dùng để mở lớp, đăng giáo trình và theo dõi học viên. Vui lòng dùng email công việc để được tin tưởng hơn.'
 
+function GoogleOAuthLoginButton({
+  disabled,
+  loading,
+  onSuccess,
+  onError,
+}: {
+  disabled: boolean
+  loading: boolean
+  onSuccess: (accessToken: string) => Promise<void>
+  onError: () => void
+}) {
+  const requestLogin = useGoogleLogin({
+    onSuccess: (tokenResponse) => {
+      void onSuccess(tokenResponse.access_token)
+    },
+    onError,
+  })
+
+  return (
+    <SocialLoginButton
+      provider="google"
+      onClick={() => requestLogin()}
+      loading={loading}
+      disabled={disabled}
+    />
+  )
+}
+
 function AuthShell({ variant }: { variant: Variant }) {
   const content = {
     login: {
@@ -70,6 +99,49 @@ function AuthShell({ variant }: { variant: Variant }) {
   const register = useAppStore((s) => s.auth.register)
   const googleLogin = useAppStore((s) => s.auth.googleLogin)
   const facebookLogin = useAppStore((s) => s.auth.facebookLogin)
+  const [oauthProviderConfig, setOAuthProviderConfig] = useState<
+    | { status: 'loading' }
+    | { status: 'ready'; googleClientId: string | null; facebookAppId: string | null }
+    | { status: 'unavailable' }
+  >({ status: 'loading' })
+  const [facebookSdkStatus, setFacebookSdkStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+
+  useEffect(() => {
+    let cancelled = false
+    void authApi
+      .oauthProviders()
+      .then(({ data }) => {
+        if (!cancelled) {
+          setOAuthProviderConfig({
+            status: 'ready',
+            googleClientId: data.google_client_id,
+            facebookAppId: data.facebook_app_id,
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOAuthProviderConfig({ status: 'unavailable' })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const publicGoogleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || ''
+  const publicFacebookAppId = process.env.NEXT_PUBLIC_FACEBOOK_APP_ID?.trim() || ''
+  const googleOAuthConfigured =
+    oauthProviderConfig.status === 'ready' &&
+    Boolean(publicGoogleClientId) &&
+    oauthProviderConfig.googleClientId === publicGoogleClientId
+  const facebookOAuthConfigured =
+    oauthProviderConfig.status === 'ready' &&
+    Boolean(publicFacebookAppId) &&
+    oauthProviderConfig.facebookAppId === publicFacebookAppId
+  const unavailableOAuthProviders = [
+    !googleOAuthConfigured ? 'Google' : null,
+    !facebookOAuthConfigured ? 'Facebook' : null,
+  ].filter((provider): provider is string => provider !== null)
 
   const fromPath = searchParams?.get('from') || undefined
 
@@ -131,7 +203,7 @@ function AuthShell({ variant }: { variant: Variant }) {
       setSocialLoading('facebook')
       setErrors({})
       try {
-        await facebookLogin(accessToken)
+        await facebookLogin(accessToken, selectedRole)
         const user = useAppStore.getState().auth.user
         router.push(getRedirectPath(user))
       } catch (err: unknown) {
@@ -141,7 +213,7 @@ function AuthShell({ variant }: { variant: Variant }) {
         setSocialLoading(null)
       }
     },
-    [facebookLogin, router, getRedirectPath]
+    [facebookLogin, router, getRedirectPath, selectedRole]
   )
 
   // Effect 1: Load Facebook SDK script & capture access_token from URL hash into a ref.
@@ -149,21 +221,36 @@ function AuthShell({ variant }: { variant: Variant }) {
   useEffect(() => {
     const appId = process.env.NEXT_PUBLIC_FACEBOOK_APP_ID
     const fbWin = getFbWindow()
-    if (appId && fbWin && !fbWin.FB) {
-      const script = document.createElement('script')
-      script.src = 'https://connect.facebook.net/en_US/sdk.js'
-      script.async = true
-      script.defer = true
-      script.crossOrigin = 'anonymous'
-      script.onload = () => {
-        fbWin.FB?.init({
-          appId,
-          cookie: true,
-          xfbml: true,
-          version: 'v18.0',
-        })
+    let active = true
+
+    const initializeFacebookSdk = () => {
+      if (!active || !appId || !fbWin?.FB) return
+      fbWin.FB.init({
+        appId,
+        cookie: true,
+        xfbml: true,
+        version: process.env.NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION?.trim() || 'v27.0',
+      })
+      setFacebookSdkStatus('ready')
+    }
+
+    if (!appId || !fbWin) {
+      setFacebookSdkStatus('error')
+    } else if (fbWin.FB) {
+      initializeFacebookSdk()
+    } else {
+      let script = document.getElementById('facebook-jssdk') as HTMLScriptElement | null
+      if (!script) {
+        script = document.createElement('script')
+        script.id = 'facebook-jssdk'
+        script.src = 'https://connect.facebook.net/en_US/sdk.js'
+        script.async = true
+        script.defer = true
+        script.crossOrigin = 'anonymous'
       }
-      document.body.appendChild(script)
+      script.addEventListener('load', initializeFacebookSdk, { once: true })
+      script.addEventListener('error', () => active && setFacebookSdkStatus('error'), { once: true })
+      if (!script.isConnected) document.body.appendChild(script)
     }
 
     if (window.location.hash.includes('access_token=')) {
@@ -173,6 +260,10 @@ function AuthShell({ variant }: { variant: Variant }) {
         window.history.replaceState(null, '', window.location.pathname)
         pendingFbTokenRef.current = token
       }
+    }
+
+    return () => {
+      active = false
     }
   }, [])
 
@@ -186,12 +277,12 @@ function AuthShell({ variant }: { variant: Variant }) {
     }
   }, [handleFacebookTokenLogin])
 
-  const triggerGoogleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
+  const handleGoogleTokenLogin = useCallback(
+    async (accessToken: string) => {
       setSocialLoading('google')
       setErrors({})
       try {
-        await googleLogin(tokenResponse.access_token)
+        await googleLogin(accessToken, selectedRole)
         const user = useAppStore.getState().auth.user
         router.push(getRedirectPath(user))
       } catch (err: unknown) {
@@ -201,36 +292,39 @@ function AuthShell({ variant }: { variant: Variant }) {
         setSocialLoading(null)
       }
     },
-    onError: () => {
-      setErrors({ form: 'Đăng nhập Google đã bị hủy hoặc thất bại.' })
-    },
-  })
+    [googleLogin, router, getRedirectPath, selectedRole]
+  )
 
   const handleFacebookClick = () => {
-    const appId = process.env.NEXT_PUBLIC_FACEBOOK_APP_ID
     const fbWin = getFbWindow()
-    if (fbWin?.FB) {
-      setSocialLoading('facebook')
-      fbWin.FB.login(
-        (response) => {
-          if (response.authResponse?.accessToken) {
-            void handleFacebookTokenLogin(response.authResponse.accessToken)
-          } else {
-            setSocialLoading(null)
-          }
-        },
-        { scope: 'email,public_profile' }
-      )
-    } else if (appId) {
-      const redirectUri = window.location.origin + '/login'
-      const fbUrl = `https://www.facebook.com/v18.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(
-        redirectUri
-      )}&response_type=token&scope=email,public_profile`
-      window.location.href = fbUrl
-    } else {
-      setErrors({ form: 'Chưa cấu hình Facebook App ID trong .env' })
+    if (!fbWin?.FB || facebookSdkStatus !== 'ready') {
+      setErrors({ form: 'Facebook Login chưa tải xong. Hãy tải lại trang rồi thử lại.' })
+      return
     }
+
+    setSocialLoading('facebook')
+    fbWin.FB.login(
+      (response) => {
+        if (response.authResponse?.accessToken) {
+          void handleFacebookTokenLogin(response.authResponse.accessToken)
+        } else {
+          setSocialLoading(null)
+        }
+      },
+      // Request only the standard public profile permission. The backend can
+      // identify Facebook users without requesting the optional email scope.
+      { scope: 'public_profile' }
+    )
   }
+
+  const facebookLoginDisabled =
+    loading || socialLoading !== null || !facebookOAuthConfigured || facebookSdkStatus !== 'ready'
+
+  const facebookSdkStatusMessage = facebookOAuthConfigured && facebookSdkStatus !== 'ready'
+    ? facebookSdkStatus === 'error'
+      ? 'Facebook Login SDK không tải được. Kiểm tra kết nối mạng hoặc trình chặn nội dung.'
+      : 'Đang tải Facebook Login…'
+    : null
 
   const validateAccount = () => {
     const errs: Record<string, string> = {}
@@ -475,19 +569,36 @@ function AuthShell({ variant }: { variant: Variant }) {
 
       {/* Social login */}
       <div className="mt-4 grid grid-cols-2 gap-2.5">
-        <SocialLoginButton
-          provider="google"
-          onClick={() => triggerGoogleLogin()}
-          loading={socialLoading === 'google'}
-          disabled={loading || socialLoading !== null}
-        />
+        {googleOAuthConfigured ? (
+          <GoogleOAuthLoginButton
+            onSuccess={handleGoogleTokenLogin}
+            onError={() => setErrors({ form: 'Đăng nhập Google đã bị hủy hoặc thất bại.' })}
+            loading={socialLoading === 'google'}
+            disabled={loading || socialLoading !== null}
+          />
+        ) : (
+          <SocialLoginButton provider="google" disabled loading={socialLoading === 'google'} />
+        )}
         <SocialLoginButton
           provider="facebook"
           onClick={handleFacebookClick}
           loading={socialLoading === 'facebook'}
-          disabled={loading || socialLoading !== null}
+          disabled={facebookLoginDisabled}
         />
       </div>
+      {facebookSdkStatusMessage && (
+        <p role="status" className="mt-2 text-center text-xs text-muted-foreground">
+          {facebookSdkStatusMessage}
+        </p>
+      )}
+      {unavailableOAuthProviders.length > 0 && (
+        <p role="status" className="mt-2 text-center text-xs text-muted-foreground">
+          {oauthProviderConfig.status === 'unavailable'
+            ? 'Không kiểm tra được cấu hình đăng nhập xã hội với máy chủ.'
+            : `${unavailableOAuthProviders.join(' và ')} chưa được cấu hình khớp giữa giao diện và máy chủ.`}{' '}
+          Bạn vẫn có thể tiếp tục bằng email và mật khẩu.
+        </p>
+      )}
 
       <div className="relative my-3.5 flex items-center justify-center" aria-hidden="true">
         <div className="absolute inset-0 flex items-center">

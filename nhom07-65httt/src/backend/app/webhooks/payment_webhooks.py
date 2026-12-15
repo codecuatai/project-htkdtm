@@ -54,8 +54,7 @@ async def vnpay_return(
     }
 
 
-@router.api_route("/vnpay/ipn", methods=["GET", "POST"])
-async def vnpay_ipn(
+async def _handle_vnpay_ipn(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
@@ -108,8 +107,17 @@ async def vnpay_ipn(
     return {"RspCode": "00", "Message": "Confirm success"}
 
 
-@router.api_route("/momo/return", methods=["GET", "POST"])
-async def momo_return(
+@router.get("/vnpay/ipn", operation_id="vnpay_ipn_get")
+async def vnpay_ipn_get(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_vnpay_ipn(request, db)
+
+
+@router.post("/vnpay/ipn", operation_id="vnpay_ipn_post")
+async def vnpay_ipn_post(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_vnpay_ipn(request, db)
+
+
+async def _handle_momo_return(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
@@ -151,6 +159,16 @@ async def momo_return(
         "message": result["message"],
         "transaction_id": transaction_id,
     }
+
+
+@router.get("/momo/return", operation_id="momo_return_get")
+async def momo_return_get(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_momo_return(request, db)
+
+
+@router.post("/momo/return", operation_id="momo_return_post")
+async def momo_return_post(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_momo_return(request, db)
 
 
 @router.post("/momo/ipn")

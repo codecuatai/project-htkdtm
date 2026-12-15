@@ -72,9 +72,9 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
           throw new Error(msg, { cause: err })
         }
       },
-      googleLogin: async (idToken: string) => {
+      googleLogin: async (idToken: string, role: 'student' | 'lecturer' = 'student') => {
         try {
-          const res = await authApi.googleLogin(idToken)
+          const res = await authApi.googleLogin(idToken, role)
           const { user, token } = res.data
           setAccessToken(token.access_token)
 
@@ -93,9 +93,9 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
           throw new Error(msg, { cause: err })
         }
       },
-      facebookLogin: async (accessToken: string) => {
+      facebookLogin: async (accessToken: string, role: 'student' | 'lecturer' = 'student') => {
         try {
-          const res = await authApi.facebookLogin(accessToken)
+          const res = await authApi.facebookLogin(accessToken, role)
           const { user, token } = res.data
           setAccessToken(token.access_token)
 

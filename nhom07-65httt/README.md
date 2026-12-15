@@ -104,15 +104,17 @@ Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng c�
 
 **Các biến tùy chọn (điền khi cần dùng tính năng tương ứng):**
 - **AI LLM:** Thêm Gemini API key và chọn model trong Admin → Khóa API & AI. Không cần đặt `GEMINI_API_KEY` hoặc `GEMINI_MODEL` trong môi trường chạy.
-- **Đăng nhập OAuth:** `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `NEXT_PUBLIC_FACEBOOK_APP_ID`.
+- **Đăng nhập OAuth:** cấu hình `GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`; Compose tự chuyển các App ID sang frontend. Khi deploy frontend riêng, đặt `NEXT_PUBLIC_GOOGLE_CLIENT_ID` và `NEXT_PUBLIC_FACEBOOK_APP_ID` trùng các ID backend.
 - **Thanh toán & Email:** `VNPAY_*`, `MOMO_*`, `SMTP_*`.
-- **Khởi tạo tài khoản Admin:** `ADMIN_PASSWORD` (sử dụng khi chạy script `app.core.init_db`).
+- **Tài khoản Admin local:** email mặc định `admin@learninghub.com` (đổi bằng `ADMIN_EMAIL`); đặt mật khẩu trong `ADMIN_PASSWORD` rồi chạy tool `seed-admin` để tạo hoặc khôi phục tài khoản.
+
+Thiết lập OAuth cho local và deployment được hướng dẫn tại [docs/guides/oauth-setup.md](./docs/guides/oauth-setup.md).
 
 Tạo nhanh các giá trị ngẫu nhiên bằng Docker rồi chép chúng vào các dòng tương ứng trong `.env` (giữ `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` đồng bộ với cặp `MINIO_ROOT_*` nếu chạy ứng dụng ngoài Compose):
 ```powershell
 docker run --rm python:3.11-alpine python -c "import secrets; u='minio-'+secrets.token_hex(8); p=secrets.token_urlsafe(32); print('DB_PASSWORD='+secrets.token_hex(32)); print('MINIO_ROOT_USER='+u); print('MINIO_ROOT_PASSWORD='+p); print('MINIO_ACCESS_KEY='+u); print('MINIO_SECRET_KEY='+p); print('SECRET_KEY='+secrets.token_hex(32)); print('AI_KEY_ENCRYPTION_KEY='+secrets.token_hex(32)); print('INTERNAL_API_KEY='+secrets.token_hex(16)); print('ANALYTICS_RO_PASSWORD='+secrets.token_hex(32)); print('SUPERSET_SECRET_KEY='+secrets.token_hex(48)); print('SUPERSET_ADMIN_PASSWORD='+secrets.token_urlsafe(24))"
 ```
-Giữ `DB_PASSWORD` đồng nhất với mật khẩu trong `DATABASE_URL`. `ADMIN_PASSWORD` chỉ cần đặt nếu chạy bước khởi tạo tài khoản quản trị tùy chọn.
+Giữ `DB_PASSWORD` đồng nhất với mật khẩu trong `DATABASE_URL`. Đặt `ADMIN_EMAIL` và `ADMIN_PASSWORD` trước khi chạy bước khởi tạo tài khoản quản trị.
 
 ---
 
@@ -154,9 +156,11 @@ Nếu các cổng mặc định đang được ứng dụng khác sử dụng, �
 # Nạp danh mục khóa học mặc định
 docker compose exec api python -m app.scripts.seed_categories
 
-# Tạo tài khoản quản trị viên
-docker compose exec -e ADMIN_PASSWORD="<MatKhauAdminManh>" api python -m app.core.init_db
+# Tạo hoặc khôi phục tài khoản quản trị viên từ ADMIN_PASSWORD trong src/.env
+docker compose --profile tools run --build --rm seed-admin
 ```
+
+Lệnh khôi phục tạo hoặc cập nhật tài khoản theo `ADMIN_EMAIL`/`ADMIN_PASSWORD` trong `.env`, đặt role admin và kích hoạt tài khoản. Không có mật khẩu mặc định chung.
 
 ### Địa Chỉ Truy Cập Mặc Định
 
@@ -204,6 +208,7 @@ Xem mục lục đầy đủ tại [`docs/README.md`](./docs/README.md):
 | | Công cụ học tập AI (Quiz, Flashcards, Essay) | [study-tools.md](./docs/api/study-tools.md) |
 | | Quản trị hệ thống, AI Key Vault & kiểm tra sức khỏe | [admin.md](./docs/api/admin.md) |
 | **Hướng dẫn (`docs/guides/`)** | Tài khoản mẫu & ma trận đường dẫn theo vai trò | [demo-accounts.md](./docs/guides/demo-accounts.md) |
+| | Cấu hình Google/Facebook OAuth cho local và deployment | [oauth-setup.md](./docs/guides/oauth-setup.md) |
 | | Bảng thuật ngữ kỹ thuật | [glossary.md](./docs/guides/glossary.md) |
 | | Cẩm nang sử dụng dành cho Học viên | [student-guide.md](./docs/guides/student-guide.md) |
 | | Cẩm nang vận hành dành cho Giảng viên | [lecturer-guide.md](./docs/guides/lecturer-guide.md) |

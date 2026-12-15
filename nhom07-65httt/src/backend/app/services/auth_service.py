@@ -109,7 +109,7 @@ class AuthService:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
         return user
 
-    async def google_login(self, token_str: str) -> User:
+    async def google_login(self, token_str: str, requested_role: str = "student") -> User:
         import httpx
 
         from app.core.config import settings
@@ -179,14 +179,16 @@ class AuthService:
             google_id=google_id,
             full_name=full_name,
             avatar_url=avatar_url,
+            requested_role=requested_role,
         )
 
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
         return user
 
-    async def facebook_login(self, access_token: str) -> User:
+    async def facebook_login(self, access_token: str, requested_role: str = "student") -> User:
         import httpx
+        import logging
 
         if not settings.FACEBOOK_APP_ID or not settings.FACEBOOK_APP_SECRET:
             raise HTTPException(
@@ -197,7 +199,7 @@ class AuthService:
         try:
             async with httpx.AsyncClient() as client:
                 debug_resp = await client.get(
-                    "https://graph.facebook.com/debug_token",
+                    f"https://graph.facebook.com/{settings.FACEBOOK_GRAPH_API_VERSION}/debug_token",
                     params={
                         "input_token": access_token,
                         "access_token": f"{settings.FACEBOOK_APP_ID}|{settings.FACEBOOK_APP_SECRET}",
@@ -206,38 +208,72 @@ class AuthService:
                 )
                 debug_data = debug_resp.json() if debug_resp.status_code == 200 else {}
                 token_data = debug_data.get("data", {})
+                debug_error = debug_data.get("error", {})
+                if debug_resp.status_code != 200 or debug_error:
+                    logging.warning(
+                        "Facebook token debug failed: status=%s code=%s message=%s",
+                        debug_resp.status_code,
+                        debug_error.get("code"),
+                        debug_error.get("message", ""),
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            "Meta không xác thực được token. Hãy kiểm tra FACEBOOK_APP_ID "
+                            "và FACEBOOK_APP_SECRET có thuộc cùng một ứng dụng Meta."
+                        ),
+                    )
                 if (
                     not token_data.get("is_valid")
                     or str(token_data.get("app_id")) != str(settings.FACEBOOK_APP_ID)
                 ):
+                    logging.warning(
+                        "Facebook token rejected: valid=%s token_app_id_matches=%s",
+                        bool(token_data.get("is_valid")),
+                        str(token_data.get("app_id")) == str(settings.FACEBOOK_APP_ID),
+                    )
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid Facebook access token",
+                        detail=(
+                            "Token Facebook không hợp lệ, đã hết hạn hoặc được cấp cho ứng dụng khác. "
+                            "Đăng xuất Facebook rồi thử lại; đồng thời kiểm tra App ID/Secret trong .env."
+                        ),
                     )
 
                 resp = await client.get(
-                    "https://graph.facebook.com/me",
+                    f"https://graph.facebook.com/{settings.FACEBOOK_GRAPH_API_VERSION}/me",
                     params={
-                        "fields": "id,name,email,picture.type(large)",
+                        # The client requests only public_profile. Email is optional
+                        # and may be absent when the user has not granted that scope.
+                        "fields": "id,name,picture.type(large)",
                         "access_token": access_token
                     },
                     timeout=10.0
                 )
                 if resp.status_code != 200:
+                    graph_error = resp.json().get("error", {})
+                    logging.warning(
+                        "Facebook /me failed: status=%s code=%s message=%s",
+                        resp.status_code,
+                        graph_error.get("code"),
+                        graph_error.get("message", ""),
+                    )
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid Facebook access token"
+                        detail=(
+                            "Facebook từ chối token đăng nhập. Hãy đăng xuất Facebook, thử lại; "
+                            "nếu còn lỗi, kiểm tra App ID và App Secret của cùng ứng dụng Meta."
+                        )
                     )
                 fb_data = resp.json()
                 if str(fb_data.get("id")) != str(token_data.get("user_id")):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid Facebook access token",
+                        detail="Thông tin người dùng Facebook không khớp với token đăng nhập.",
                     )
         except HTTPException:
             raise
         except Exception as e:
-            import logging
             logging.error(f"Facebook Graph API request failed: {e}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -245,10 +281,9 @@ class AuthService:
             )
 
         facebook_id = fb_data.get("id")
-        email = fb_data.get("email")
-        # If email is missing (e.g. registered with phone number on Facebook), fallback to pseudo email
-        if not email:
-            email = f"fb_{facebook_id}@facebook.user"
+        # Requesting only public_profile avoids requiring the optional email
+        # permission. Use a stable internal placeholder when Meta omits email.
+        email = fb_data.get("email") or f"fb_{facebook_id}@facebook.user"
 
         full_name = fb_data.get("name")
         avatar_url = None
@@ -262,6 +297,7 @@ class AuthService:
             facebook_id=facebook_id,
             full_name=full_name,
             avatar_url=avatar_url,
+            requested_role=requested_role,
         )
 
         if not user.is_active:

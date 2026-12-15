@@ -4,6 +4,7 @@
   "courses": [
     {
       "course_id": "internal:python-foundations",
+      "category": "Lập trình",
       "source_name": "smartedu_internal",
       "source_course_id": "python-foundations",
       "title": "Python Foundations: From Data to Small Programs",
@@ -36,6 +37,7 @@
     },
     {
       "course_id": "internal:sql-analytics",
+      "category": "Lập trình",
       "source_name": "smartedu_internal",
       "source_course_id": "sql-analytics",
       "title": "SQL for Practical Data Analysis",
@@ -68,6 +70,7 @@
     },
     {
       "course_id": "internal:web-frontend",
+      "category": "Lập trình",
       "source_name": "smartedu_internal",
       "source_course_id": "web-frontend",
       "title": "Accessible Web Interface Fundamentals",
@@ -100,6 +103,7 @@
     },
     {
       "course_id": "internal:python-rest-api",
+      "category": "Lập trình",
       "source_name": "smartedu_internal",
       "source_course_id": "python-rest-api",
       "title": "Designing a Small REST API with Python",
@@ -132,6 +136,7 @@
     },
     {
       "course_id": "internal:data-quality",
+      "category": "Trí tuệ nhân tạo",
       "source_name": "smartedu_internal",
       "source_course_id": "data-quality",
       "title": "Data Quality Checks for Analytics Pipelines",
@@ -160,6 +165,386 @@
         {"question": "What is lineage?", "options": ["The documented origin and transformations of data", "The order of CSV columns", "A chart legend", "A storage size"], "answer_index": 0, "explanation": "Lineage records where data came from and how it changed."},
         {"question": "Should near-duplicate titles be merged automatically?", "options": ["No, flag them for review", "Yes, title similarity proves identity", "Only if both are long", "Only after deleting one"], "answer_index": 0, "explanation": "Similar titles may refer to different editions or courses."},
         {"question": "What should happen when release validation fails?", "options": ["Stop release and report the failed rule", "Silently remove the rule", "Mark rows approved", "Change the reported count"], "answer_index": 0, "explanation": "A gate should prevent invalid or unapproved data from being released."}
+      ]
+    },
+    {
+      "course_id": "internal:react-frontend",
+      "category": "Lập trình",
+      "source_name": "smartedu_internal",
+      "source_course_id": "react-frontend",
+      "title": "React thực chiến: Xây dựng giao diện hiện đại",
+      "description": "Tạo ứng dụng React có component rõ ràng, quản lý state, gọi API và xử lý biểu mẫu qua một dự án thực hành.",
+      "level": "Intermediate",
+      "skills": ["React", "TypeScript", "Frontend", "REST API"],
+      "prerequisites": ["Biết HTML, CSS và JavaScript cơ bản"],
+      "duration_minutes": 480,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Component và props", "objectives": ["Chia giao diện thành component có thể tái sử dụng"], "activities": ["Dựng trang danh sách khóa học"]},
+        {"title": "State, form và tương tác", "objectives": ["Quản lý dữ liệu giao diện bằng state"], "activities": ["Làm bộ lọc và biểu mẫu đăng ký"]},
+        {"title": "Gọi API và hoàn thiện ứng dụng", "objectives": ["Tải dữ liệu và hiển thị trạng thái lỗi"], "activities": ["Kết nối ứng dụng với REST API mẫu"]}
+      ]
+    },
+    {
+      "course_id": "internal:javascript-modern",
+      "category": "Lập trình",
+      "source_name": "smartedu_internal",
+      "source_course_id": "javascript-modern",
+      "title": "JavaScript hiện đại cho lập trình web",
+      "description": "Nắm vững cú pháp ES6+, bất đồng bộ, thao tác dữ liệu và các mẫu thường dùng để xây dựng chức năng web đáng tin cậy.",
+      "level": "Beginner",
+      "skills": ["JavaScript", "ES6", "Async/Await", "Web"],
+      "prerequisites": ["Biết sử dụng trình duyệt và tệp tin cơ bản"],
+      "duration_minutes": 360,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Biến, hàm và mảng", "objectives": ["Sử dụng let, const, arrow function và các phương thức mảng"], "activities": ["Viết bộ lọc danh sách sản phẩm"]},
+        {"title": "Object và module", "objectives": ["Tổ chức dữ liệu và chia mã nguồn thành module"], "activities": ["Tách ứng dụng thành các tệp chức năng"]},
+        {"title": "Bất đồng bộ và xử lý lỗi", "objectives": ["Dùng Promise và async/await an toàn"], "activities": ["Gọi API và hiển thị trạng thái tải"]}
+      ]
+    },
+    {
+      "course_id": "internal:git-collaboration",
+      "category": "Lập trình",
+      "source_name": "smartedu_internal",
+      "source_course_id": "git-collaboration",
+      "title": "Git và GitHub cho làm việc nhóm",
+      "description": "Quản lý lịch sử mã nguồn, tạo nhánh, xử lý xung đột và phối hợp qua pull request trong một quy trình nhóm nhỏ.",
+      "level": "Beginner",
+      "skills": ["Git", "GitHub", "Code review", "Teamwork"],
+      "prerequisites": ["Có một thư mục dự án để thực hành"],
+      "duration_minutes": 240,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Commit và lịch sử", "objectives": ["Tạo commit nhỏ với thông điệp dễ hiểu"], "activities": ["Lưu lịch sử cho dự án mẫu"]},
+        {"title": "Branch và merge", "objectives": ["Làm việc trên nhánh riêng và hợp nhất thay đổi"], "activities": ["Tạo nhánh tính năng và merge"]},
+        {"title": "Pull request và xung đột", "objectives": ["Review thay đổi và xử lý conflict cơ bản"], "activities": ["Mô phỏng một vòng review nhóm"]}
+      ]
+    },
+    {
+      "course_id": "internal:ml-python",
+      "category": "Trí tuệ nhân tạo",
+      "source_name": "smartedu_internal",
+      "source_course_id": "ml-python",
+      "title": "Nhập môn Machine Learning với Python",
+      "description": "Tìm hiểu quy trình học máy từ chuẩn bị dữ liệu đến đánh giá mô hình phân loại và hồi quy bằng ví dụ dễ tái lập.",
+      "level": "Intermediate",
+      "skills": ["Machine Learning", "Python", "Pandas", "Scikit-learn"],
+      "prerequisites": ["Biết Python cơ bản và thống kê mô tả"],
+      "duration_minutes": 600,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Dữ liệu và bài toán học máy", "objectives": ["Phân biệt bài toán phân loại và hồi quy"], "activities": ["Khám phá một bộ dữ liệu nhỏ"]},
+        {"title": "Huấn luyện mô hình đầu tiên", "objectives": ["Tách tập huấn luyện và kiểm tra đúng cách"], "activities": ["Huấn luyện mô hình với Scikit-learn"]},
+        {"title": "Đánh giá và cải thiện", "objectives": ["Chọn chỉ số phù hợp và nhận biết overfitting"], "activities": ["So sánh hai mô hình trên cùng dữ liệu"]}
+      ]
+    },
+    {
+      "course_id": "internal:generative-ai",
+      "category": "Trí tuệ nhân tạo",
+      "source_name": "smartedu_internal",
+      "source_course_id": "generative-ai",
+      "title": "Ứng dụng AI tạo sinh trong học tập và công việc",
+      "description": "Sử dụng trợ lý AI để nghiên cứu, tóm tắt và tạo bản nháp có kiểm chứng; chú trọng bảo vệ dữ liệu và đánh giá đầu ra.",
+      "level": "Beginner",
+      "skills": ["AI tạo sinh", "Prompt", "Kiểm chứng thông tin", "An toàn dữ liệu"],
+      "prerequisites": ["Có tài khoản truy cập một công cụ AI"],
+      "duration_minutes": 240,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "AI tạo sinh hoạt động thế nào", "objectives": ["Nhận biết khả năng và giới hạn phổ biến của mô hình"], "activities": ["So sánh câu trả lời cho hai cách đặt câu hỏi"]},
+        {"title": "Viết yêu cầu rõ ràng", "objectives": ["Nêu mục tiêu, bối cảnh và định dạng đầu ra"], "activities": ["Tạo bộ câu lệnh cho một nhiệm vụ học tập"]},
+        {"title": "Kiểm chứng và sử dụng có trách nhiệm", "objectives": ["Đối chiếu thông tin và loại bỏ dữ liệu nhạy cảm"], "activities": ["Rà soát một bản tóm tắt do AI tạo"]}
+      ]
+    },
+    {
+      "course_id": "internal:pandas-data-analysis",
+      "category": "Trí tuệ nhân tạo",
+      "source_name": "smartedu_internal",
+      "source_course_id": "pandas-data-analysis",
+      "title": "Phân tích dữ liệu với Pandas và biểu đồ",
+      "description": "Làm sạch bảng dữ liệu, tổng hợp chỉ số và trực quan hóa kết quả để trả lời câu hỏi kinh doanh bằng Python.",
+      "level": "Intermediate",
+      "skills": ["Pandas", "Python", "Data analysis", "Visualization"],
+      "prerequisites": ["Biết cú pháp Python căn bản"],
+      "duration_minutes": 420,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Đọc và khám phá dữ liệu", "objectives": ["Nạp CSV và kiểm tra cấu trúc DataFrame"], "activities": ["Khám phá bảng đơn hàng mẫu"]},
+        {"title": "Làm sạch và tổng hợp", "objectives": ["Xử lý giá trị thiếu, nhóm và tính tổng"], "activities": ["Tạo báo cáo doanh thu theo tháng"]},
+        {"title": "Trực quan hóa insight", "objectives": ["Chọn loại biểu đồ phù hợp với câu hỏi"], "activities": ["Trình bày xu hướng bằng biểu đồ cột và đường"]}
+      ]
+    },
+    {
+      "course_id": "internal:prompt-safety",
+      "category": "Trí tuệ nhân tạo",
+      "source_name": "smartedu_internal",
+      "source_course_id": "prompt-safety",
+      "title": "Kỹ năng đặt câu lệnh và kiểm chứng AI",
+      "description": "Thiết kế prompt có cấu trúc, cải thiện câu trả lời qua vòng lặp và kiểm tra độ tin cậy trước khi dùng kết quả.",
+      "level": "Beginner",
+      "skills": ["Prompt engineering", "AI literacy", "Fact checking"],
+      "prerequisites": ["Đã từng dùng một chatbot AI"],
+      "duration_minutes": 180,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Cấu trúc một prompt hữu ích", "objectives": ["Mô tả vai trò, nhiệm vụ, bối cảnh và tiêu chí"], "activities": ["Viết lại một prompt còn mơ hồ"]},
+        {"title": "Tinh chỉnh qua ví dụ", "objectives": ["Dùng ví dụ và ràng buộc để định hướng kết quả"], "activities": ["Tạo đầu ra theo mẫu có sẵn"]},
+        {"title": "Kiểm tra đầu ra", "objectives": ["Phát hiện thông tin thiếu nguồn hoặc không chắc chắn"], "activities": ["Lập checklist xác minh câu trả lời"]}
+      ]
+    },
+    {
+      "course_id": "internal:ui-ux-fundamentals",
+      "category": "Thiết kế",
+      "source_name": "smartedu_internal",
+      "source_course_id": "ui-ux-fundamentals",
+      "title": "UI/UX căn bản: Từ nghiên cứu đến wireframe",
+      "description": "Hiểu nhu cầu người dùng, dựng luồng thao tác và chuyển ý tưởng thành wireframe rõ ràng trước khi thiết kế giao diện.",
+      "level": "Beginner",
+      "skills": ["UI/UX", "User research", "Wireframe", "Figma"],
+      "prerequisites": ["Không yêu cầu kinh nghiệm thiết kế"],
+      "duration_minutes": 300,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Nhu cầu và hành trình người dùng", "objectives": ["Viết vấn đề từ góc nhìn người dùng"], "activities": ["Phác thảo hành trình đăng ký khóa học"]},
+        {"title": "Luồng thao tác và cấu trúc", "objectives": ["Sắp xếp bước thao tác theo mục tiêu"], "activities": ["Vẽ user flow cho trang tìm khóa học"]},
+        {"title": "Wireframe và kiểm thử nhanh", "objectives": ["Tạo wireframe đơn giản và thu nhận phản hồi"], "activities": ["Dựng màn hình mẫu trong Figma"]}
+      ]
+    },
+    {
+      "course_id": "internal:visual-design",
+      "category": "Thiết kế",
+      "source_name": "smartedu_internal",
+      "source_course_id": "visual-design",
+      "title": "Nguyên tắc thiết kế đồ họa cho người mới",
+      "description": "Thực hành bố cục, tương phản, màu sắc và kiểu chữ để tạo ấn phẩm số dễ đọc và nhất quán.",
+      "level": "Beginner",
+      "skills": ["Thiết kế đồ họa", "Typography", "Color", "Canva"],
+      "prerequisites": ["Có máy tính hoặc điện thoại dùng công cụ thiết kế"],
+      "duration_minutes": 240,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Bố cục và điểm nhấn", "objectives": ["Tạo thứ bậc thông tin bằng kích thước và khoảng trắng"], "activities": ["Sắp xếp lại một poster nhiều chữ"]},
+        {"title": "Màu sắc và kiểu chữ", "objectives": ["Chọn cặp màu và font có độ tương phản phù hợp"], "activities": ["Tạo bảng màu cho một sự kiện"]},
+        {"title": "Hoàn thiện ấn phẩm", "objectives": ["Xuất thiết kế đúng kích thước và định dạng"], "activities": ["Thiết kế một ảnh thông báo mạng xã hội"]}
+      ]
+    },
+    {
+      "course_id": "internal:digital-marketing",
+      "category": "Marketing",
+      "source_name": "smartedu_internal",
+      "source_course_id": "digital-marketing",
+      "title": "Digital Marketing căn bản cho dự án nhỏ",
+      "description": "Lập chân dung khách hàng, chọn kênh phù hợp và xây dựng kế hoạch nội dung có mục tiêu đo lường được.",
+      "level": "Beginner",
+      "skills": ["Digital Marketing", "Content", "Analytics", "Customer journey"],
+      "prerequisites": ["Có một sản phẩm hoặc ý tưởng để làm ví dụ"],
+      "duration_minutes": 300,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Khách hàng và mục tiêu", "objectives": ["Xác định nhóm khách hàng và mục tiêu chiến dịch"], "activities": ["Viết chân dung khách hàng mẫu"]},
+        {"title": "Kênh và nội dung", "objectives": ["Chọn kênh theo hành vi và nguồn lực"], "activities": ["Lập lịch nội dung một tuần"]},
+        {"title": "Đo lường hiệu quả", "objectives": ["Chọn KPI gắn với mục tiêu"], "activities": ["Đọc bảng chỉ số chiến dịch mẫu"]}
+      ]
+    },
+    {
+      "course_id": "internal:seo-content",
+      "category": "Marketing",
+      "source_name": "smartedu_internal",
+      "source_course_id": "seo-content",
+      "title": "SEO và viết nội dung hữu ích",
+      "description": "Nghiên cứu ý định tìm kiếm, xây dựng cấu trúc bài viết và tối ưu nội dung để người đọc dễ tìm thấy thông tin hữu ích.",
+      "level": "Intermediate",
+      "skills": ["SEO", "Content writing", "Keyword research", "Search intent"],
+      "prerequisites": ["Biết soạn thảo văn bản cơ bản"],
+      "duration_minutes": 270,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Ý định tìm kiếm và từ khóa", "objectives": ["Phân loại ý định tìm kiếm theo nhu cầu người đọc"], "activities": ["Lập nhóm chủ đề cho một website"]},
+        {"title": "Cấu trúc bài viết", "objectives": ["Tạo tiêu đề và dàn ý trả lời đúng câu hỏi"], "activities": ["Viết dàn ý bài hướng dẫn"]},
+        {"title": "Tối ưu và cập nhật", "objectives": ["Rà soát liên kết, tiêu đề và nội dung hữu ích"], "activities": ["Cải thiện bài viết mẫu theo checklist"]}
+      ]
+    },
+    {
+      "course_id": "internal:personal-finance",
+      "category": "Tài chính",
+      "source_name": "smartedu_internal",
+      "source_course_id": "personal-finance",
+      "title": "Quản lý tài chính cá nhân cho người mới đi làm",
+      "description": "Lập ngân sách, theo dõi dòng tiền và xây dựng quỹ dự phòng bằng các nguyên tắc thực hành dễ áp dụng.",
+      "level": "Beginner",
+      "skills": ["Tài chính cá nhân", "Ngân sách", "Tiết kiệm", "Quản lý dòng tiền"],
+      "prerequisites": ["Không yêu cầu kiến thức tài chính trước đó"],
+      "duration_minutes": 210,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Bức tranh thu chi", "objectives": ["Phân loại chi phí cố định và linh hoạt"], "activities": ["Lập bảng thu chi trong tháng"]},
+        {"title": "Ngân sách và quỹ dự phòng", "objectives": ["Đặt mục tiêu tiết kiệm khả thi"], "activities": ["Tạo kế hoạch quỹ dự phòng mẫu"]},
+        {"title": "Theo dõi và điều chỉnh", "objectives": ["Đánh giá ngân sách định kỳ"], "activities": ["Điều chỉnh ngân sách theo tình huống giả định"]}
+      ]
+    },
+    {
+      "course_id": "internal:investment-basics",
+      "category": "Tài chính",
+      "source_name": "smartedu_internal",
+      "source_course_id": "investment-basics",
+      "title": "Kiến thức nền tảng về đầu tư và rủi ro",
+      "description": "Làm quen với lợi nhuận, rủi ro, đa dạng hóa và thời hạn đầu tư qua tình huống học tập; không phải khuyến nghị mua bán.",
+      "level": "Beginner",
+      "skills": ["Đầu tư cơ bản", "Quản trị rủi ro", "Đa dạng hóa", "Tài chính"],
+      "prerequisites": ["Hiểu các phép tính phần trăm cơ bản"],
+      "duration_minutes": 240,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Lợi nhuận và rủi ro", "objectives": ["Nhận biết quan hệ giữa biến động và rủi ro"], "activities": ["So sánh hai tình huống đầu tư giả định"]},
+        {"title": "Đa dạng hóa và thời hạn", "objectives": ["Giải thích vì sao thời hạn ảnh hưởng lựa chọn"], "activities": ["Phân bổ danh mục mô phỏng"]},
+        {"title": "Đọc thông tin có trách nhiệm", "objectives": ["Phân biệt dữ kiện, giả định và lời quảng bá"], "activities": ["Rà soát một ví dụ thông tin đầu tư"]}
+      ]
+    },
+    {
+      "course_id": "internal:english-communication",
+      "category": "Ngôn ngữ",
+      "source_name": "smartedu_internal",
+      "source_course_id": "english-communication",
+      "title": "Tiếng Anh giao tiếp trong môi trường học tập",
+      "description": "Luyện các mẫu câu giới thiệu, đặt câu hỏi, trao đổi nhóm và trình bày ý tưởng bằng tiếng Anh ở cấp độ căn bản.",
+      "level": "Beginner",
+      "skills": ["Tiếng Anh", "Giao tiếp", "Thuyết trình", "Từ vựng"],
+      "prerequisites": ["Biết một số từ vựng tiếng Anh thông dụng"],
+      "duration_minutes": 300,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Giới thiệu bản thân", "objectives": ["Giới thiệu tên, ngành học và sở thích"], "activities": ["Ghi âm bài giới thiệu ngắn"]},
+        {"title": "Trao đổi và đặt câu hỏi", "objectives": ["Đặt câu hỏi làm rõ trong cuộc trò chuyện"], "activities": ["Thực hành hội thoại theo cặp"]},
+        {"title": "Trình bày ý tưởng", "objectives": ["Nêu ý chính và ví dụ minh họa"], "activities": ["Trình bày một chủ đề trong hai phút"]}
+      ]
+    },
+    {
+      "course_id": "internal:japanese-basics",
+      "category": "Ngôn ngữ",
+      "source_name": "smartedu_internal",
+      "source_course_id": "japanese-basics",
+      "title": "Tiếng Nhật nhập môn: Hiragana và giao tiếp cơ bản",
+      "description": "Bắt đầu với bảng Hiragana, cách phát âm và các mẫu chào hỏi, tự giới thiệu thường dùng trong giao tiếp hằng ngày.",
+      "level": "Beginner",
+      "skills": ["Tiếng Nhật", "Hiragana", "Phát âm", "Giao tiếp"],
+      "prerequisites": ["Không yêu cầu kiến thức tiếng Nhật"],
+      "duration_minutes": 360,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Âm và chữ Hiragana", "objectives": ["Nhận diện nhóm ký tự cơ bản"], "activities": ["Luyện đọc và viết bảng chữ"]},
+        {"title": "Chào hỏi và phép lịch sự", "objectives": ["Dùng lời chào phù hợp tình huống"], "activities": ["Thực hành hội thoại chào hỏi"]},
+        {"title": "Tự giới thiệu", "objectives": ["Nói tên, quốc tịch và nghề nghiệp bằng mẫu câu căn bản"], "activities": ["Chuẩn bị phần tự giới thiệu ngắn"]}
+      ]
+    },
+    {
+      "course_id": "internal:communication-teamwork",
+      "category": "Kỹ năng mềm",
+      "source_name": "smartedu_internal",
+      "source_course_id": "communication-teamwork",
+      "title": "Giao tiếp và phối hợp nhóm hiệu quả",
+      "description": "Rèn kỹ năng lắng nghe, phản hồi, phân chia trách nhiệm và xử lý bất đồng trong các dự án học tập.",
+      "level": "Beginner",
+      "skills": ["Giao tiếp", "Làm việc nhóm", "Lắng nghe", "Phản hồi"],
+      "prerequisites": ["Đang tham gia hoặc chuẩn bị làm dự án nhóm"],
+      "duration_minutes": 180,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Lắng nghe và diễn đạt", "objectives": ["Tóm tắt đúng ý kiến của người khác"], "activities": ["Thực hành lắng nghe chủ động"]},
+        {"title": "Phân vai và thống nhất mục tiêu", "objectives": ["Chia đầu việc theo năng lực và thời hạn"], "activities": ["Lập bảng trách nhiệm nhóm"]},
+        {"title": "Phản hồi và giải quyết bất đồng", "objectives": ["Đưa phản hồi cụ thể, tôn trọng"], "activities": ["Xử lý một tình huống bất đồng mẫu"]}
+      ]
+    },
+    {
+      "course_id": "internal:time-management",
+      "category": "Kỹ năng mềm",
+      "source_name": "smartedu_internal",
+      "source_course_id": "time-management",
+      "title": "Quản lý thời gian và thói quen học tập",
+      "description": "Biến mục tiêu học tập thành kế hoạch tuần, ưu tiên công việc và xây dựng thói quen ôn tập bền vững.",
+      "level": "Beginner",
+      "skills": ["Quản lý thời gian", "Lập kế hoạch", "Tập trung", "Thói quen"],
+      "prerequisites": ["Có mục tiêu học tập muốn hoàn thành"],
+      "duration_minutes": 150,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Mục tiêu và ưu tiên", "objectives": ["Chuyển mục tiêu lớn thành việc nhỏ có thời hạn"], "activities": ["Viết kế hoạch học một tuần"]},
+        {"title": "Tập trung và nghỉ ngơi", "objectives": ["Chọn khoảng tập trung phù hợp và giảm gián đoạn"], "activities": ["Thử một phiên học tập trung"]},
+        {"title": "Ôn tập và điều chỉnh", "objectives": ["Theo dõi tiến độ và cập nhật kế hoạch"], "activities": ["Tạo bảng kiểm cuối tuần"]}
+      ]
+    },
+    {
+      "course_id": "internal:business-planning",
+      "category": "Kinh doanh",
+      "source_name": "smartedu_internal",
+      "source_course_id": "business-planning",
+      "title": "Lập kế hoạch kinh doanh cho ý tưởng mới",
+      "description": "Đánh giá vấn đề khách hàng, đề xuất giá trị và phác thảo mô hình kinh doanh ở quy mô dự án học tập.",
+      "level": "Intermediate",
+      "skills": ["Kinh doanh", "Mô hình kinh doanh", "Khách hàng", "Kế hoạch"],
+      "prerequisites": ["Có ý tưởng sản phẩm hoặc dịch vụ để phân tích"],
+      "duration_minutes": 300,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Vấn đề và khách hàng", "objectives": ["Mô tả vấn đề và nhóm khách hàng mục tiêu"], "activities": ["Viết giả thuyết khách hàng"]},
+        {"title": "Giá trị và mô hình", "objectives": ["Liên kết giá trị cung cấp với nguồn thu và chi phí"], "activities": ["Phác thảo mô hình kinh doanh một trang"]},
+        {"title": "Kiểm chứng giả thuyết", "objectives": ["Thiết kế cách kiểm tra nhu cầu ở quy mô nhỏ"], "activities": ["Lập kế hoạch phỏng vấn khách hàng"]}
+      ]
+    },
+    {
+      "course_id": "internal:customer-research",
+      "category": "Kinh doanh",
+      "source_name": "smartedu_internal",
+      "source_course_id": "customer-research",
+      "title": "Nghiên cứu khách hàng và kiểm chứng ý tưởng",
+      "description": "Thực hành phỏng vấn khám phá, tổng hợp nhu cầu và dùng bằng chứng để điều chỉnh một ý tưởng sản phẩm.",
+      "level": "Beginner",
+      "skills": ["Nghiên cứu khách hàng", "Phỏng vấn", "Phân tích nhu cầu", "Kinh doanh"],
+      "prerequisites": ["Có một ý tưởng hoặc tình huống kinh doanh mẫu"],
+      "duration_minutes": 210,
+      "price_amount": 0,
+      "offer_type": "INTERNAL",
+      "quality_status": "needs_review",
+      "lessons": [
+        {"title": "Câu hỏi nghiên cứu", "objectives": ["Chuyển giả định thành câu hỏi có thể kiểm chứng"], "activities": ["Soạn hướng dẫn phỏng vấn ngắn"]},
+        {"title": "Phỏng vấn không dẫn dắt", "objectives": ["Đặt câu hỏi mở và ghi nhận ví dụ thực tế"], "activities": ["Thực hành phỏng vấn theo cặp"]},
+        {"title": "Tổng hợp insight", "objectives": ["Nhóm bằng chứng thành nhu cầu và cơ hội"], "activities": ["Tạo bản đồ nhu cầu khách hàng"]}
       ]
     }
   ]

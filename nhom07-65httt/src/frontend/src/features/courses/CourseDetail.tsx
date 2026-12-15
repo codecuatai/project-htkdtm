@@ -132,8 +132,19 @@ export function CourseDetail() {
         router.push(`/app/student/courses/${id}/learn`)
       }
     } catch (err) {
-      const axiosErr = err as { response?: { data?: { detail?: string } } }
-      const msg = axiosErr?.response?.data?.detail || 'Đăng ký thất bại'
+      const axiosErr = err as {
+        code?: string
+        message?: string
+        response?: { status?: number; data?: { detail?: string } }
+      }
+      const statusCode = axiosErr.response?.status
+      const msg =
+        axiosErr.response?.data?.detail ||
+        (axiosErr.code === 'ERR_NETWORK'
+          ? 'Không kết nối được máy chủ. Tải lại trang rồi thử lại; nếu lần trước đã ghi danh thành công, hệ thống sẽ đưa bạn vào khóa học.'
+          : statusCode && statusCode >= 500
+            ? 'Máy chủ gặp lỗi khi ghi danh. Vui lòng thử lại sau ít phút.'
+            : axiosErr.message || 'Không thể ghi danh khóa học.')
       alert(msg)
     } finally {
       setEnrolling(false)

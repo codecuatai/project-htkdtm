@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, m
 
 
 class ModelEvaluationMetric(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     model_name: str = Field(min_length=1, max_length=64)
     model_version: str = Field(min_length=1, max_length=255)
@@ -108,6 +108,8 @@ class ModelEvaluationBatch(BaseModel):
 
 
 class ModelEvaluationBatchReceipt(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     evaluation_batch_id: UUID
     batch_sha256: str
     model_count: int

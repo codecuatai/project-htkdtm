@@ -10,44 +10,51 @@ from app.models.user import User
 
 
 async def init_db() -> None:
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@learninghub.com").strip().lower()
+    admin_password = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if not admin_email or "@" not in admin_email or admin_email.startswith("CHANGE_ME"):
+        raise ValueError("Set a valid ADMIN_EMAIL in src/.env before initializing or recovering the admin account.")
+    if not admin_password or admin_password.startswith("CHANGE_ME"):
+        raise ValueError(
+            "Set a real ADMIN_PASSWORD in src/.env before initializing or recovering the admin account."
+        )
+
     async with async_session_factory() as session:
-        # Check if admin user already exists
-        result = await session.execute(select(User).filter_by(email="admin@learninghub.com"))
+        result = await session.execute(select(User).filter_by(email=admin_email))
         admin_user = result.scalars().first()
 
         if not admin_user:
-            admin_password = os.environ.get("ADMIN_PASSWORD")
-            if not admin_password:
-                raise ValueError(
-                    "ADMIN_PASSWORD environment variable must be set for initial admin seeding. "
-                    "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(16))\""
-                )
-            print("Seeding default administrator...")
             admin_user = User(
-                email="admin@learninghub.com",
-                password_hash=hash_password(admin_password),
+                email=admin_email,
                 full_name="System Administrator",
                 role="admin",
-                is_active=True
+                is_active=True,
             )
             session.add(admin_user)
-            await session.flush()  # Obtain the admin_user.id
+            await session.flush()
 
-            # Check if quota exists for this user
-            quota = Quota(
-                user_id=admin_user.id,
-                storage_limit_mb=10240, # 10 GB
-                storage_used_mb=0,
-                video_limit=50,
-                video_used=0,
-                token_limit=2000000,
-                token_used=0
+        # This explicit command also recovers an existing admin account whose
+        # password was lost or whose role was changed.
+        admin_user.password_hash = hash_password(admin_password)
+        admin_user.role = "admin"
+        admin_user.is_active = True
+
+        quota_result = await session.execute(select(Quota).where(Quota.user_id == admin_user.id))
+        if quota_result.scalar_one_or_none() is None:
+            session.add(
+                Quota(
+                    user_id=admin_user.id,
+                    storage_limit_mb=10240,
+                    storage_used_mb=0,
+                    video_limit=50,
+                    video_used=0,
+                    token_limit=2000000,
+                    token_used=0,
+                )
             )
-            session.add(quota)
-            await session.commit()
-            print("Default administrator and quotas seeded successfully!")
-        else:
-            print("Administrator already seeded.")
+
+        await session.commit()
+        print("Admin account initialized or recovered successfully.")
 
 if __name__ == "__main__":
     asyncio.run(init_db())

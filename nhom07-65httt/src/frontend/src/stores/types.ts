@@ -16,8 +16,8 @@ export interface AuthSlice {
     token: string | null
     login: (email: string, password: string, rememberMe?: boolean) => Promise<void>
     register: (email: string, password: string, fullName?: string, role?: string) => Promise<void>
-    googleLogin: (idToken: string) => Promise<void>
-    facebookLogin: (accessToken: string) => Promise<void>
+    googleLogin: (idToken: string, role?: 'student' | 'lecturer') => Promise<void>
+    facebookLogin: (accessToken: string, role?: 'student' | 'lecturer') => Promise<void>
     logout: () => Promise<void>
     restoreSession: () => Promise<void>
     loadUser: () => Promise<void>

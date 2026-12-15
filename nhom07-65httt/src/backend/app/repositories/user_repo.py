@@ -46,7 +46,21 @@ class UserRepository(BaseRepository):
         facebook_id: str | None = None,
         full_name: str | None = None,
         avatar_url: str | None = None,
+        requested_role: str = "student",
     ) -> User:
+        # OAuth providers can return signed avatar URLs with long query strings.
+        # The users.avatar_url column is varchar(500); omit an oversized image
+        # URL rather than failing account creation/login with a DB truncation error.
+        if avatar_url and len(avatar_url) > 500:
+            import logging
+
+            logging.warning("Skipping oversized %s avatar URL", oauth_provider)
+            avatar_url = None
+
+        # Public OAuth can create student or lecturer accounts, never admins.
+        if requested_role not in {"student", "lecturer"}:
+            requested_role = "student"
+
         user: User | None = None
         if google_id:
             result = await self.db.execute(
@@ -64,6 +78,11 @@ class UserRepository(BaseRepository):
 
         if user:
             changed = False
+            # Choosing the lecturer flow is an explicit self-service role request.
+            # Never demote lecturers or administrators when the student flow is used.
+            if requested_role == "lecturer" and user.role == "student":
+                user.role = "lecturer"
+                changed = True
             if google_id and not user.google_id:
                 user.google_id = google_id
                 changed = True
@@ -102,7 +121,7 @@ class UserRepository(BaseRepository):
                 password_hash=None,
                 full_name=full_name,
                 avatar_url=avatar_url,
-                role="student",
+                role=requested_role,
                 oauth_provider=oauth_provider,
                 google_id=google_id,
                 facebook_id=facebook_id,

@@ -59,8 +59,12 @@ const nextConfig: NextConfig = {
   },
   env: {
     NEXT_PUBLIC_API_URL: normalizePublicApiUrl(process.env.NEXT_PUBLIC_API_URL || process.env.VITE_API_URL),
-    NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
-    NEXT_PUBLIC_FACEBOOK_APP_ID: process.env.NEXT_PUBLIC_FACEBOOK_APP_ID || process.env.VITE_FACEBOOK_APP_ID || '',
+    NEXT_PUBLIC_GOOGLE_CLIENT_ID:
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_ID || '',
+    NEXT_PUBLIC_FACEBOOK_APP_ID:
+      process.env.NEXT_PUBLIC_FACEBOOK_APP_ID || process.env.VITE_FACEBOOK_APP_ID || process.env.FACEBOOK_APP_ID || '',
+    NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION:
+      process.env.NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION || process.env.FACEBOOK_GRAPH_API_VERSION || 'v27.0',
   },
   async rewrites() {
     return [

@@ -63,9 +63,9 @@ class Settings(BaseSettings):
 
     # OAuth Settings
     GOOGLE_CLIENT_ID: str = ""
-    GOOGLE_CLIENT_SECRET: str = ""
     FACEBOOK_APP_ID: str = ""
     FACEBOOK_APP_SECRET: str = ""
+    FACEBOOK_GRAPH_API_VERSION: str = "v27.0"
 
     # Superset BI embedding (admin-only guest tokens)
     SUPERSET_URL: str = "http://superset:8088"

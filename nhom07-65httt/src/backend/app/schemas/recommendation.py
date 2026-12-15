@@ -61,7 +61,11 @@ class RecommendationItemTrace(BaseModel):
 
 
 class RecommendationRunTrace(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+        protected_namespaces=(),
+    )
 
     request_id: UUID
     student_id: UUID | None = None
@@ -109,6 +113,8 @@ class RecommendationRunTrace(BaseModel):
 
 
 class RecommendationRunReceipt(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     id: UUID
     request_id: UUID
     model_name: str

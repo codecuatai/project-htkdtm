@@ -26,6 +26,7 @@ Hướng dẫn cài đặt, Docker Compose và biến môi trường được đ
 - [SmartEdu Core (Hồ sơ, Gợi ý, Thương mại an toàn, Kiểm toán & Dataset)](api/smartedu-core.md)
 
 ## Hướng Dẫn & Tham Khảo (`guides/`)
+- [Cấu hình Google/Facebook OAuth cho local và deployment](guides/oauth-setup.md)
 - [Hướng dẫn Commit & Tạo Pull Request vào nhánh `dev`](guides/git-commit-and-pr-guide.md)
 - [Tài khoản mẫu & phân quyền](guides/demo-accounts.md)
 - [Thuật ngữ kỹ thuật](guides/glossary.md)

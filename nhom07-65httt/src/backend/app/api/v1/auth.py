@@ -23,6 +23,7 @@ from app.schemas import (
     LoginRequest,
     LogoutRequest,
     MessageResponse,
+    OAuthProviderConfigResponse,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
@@ -85,6 +86,21 @@ def _build_user_response(user: User) -> AuthUserResponse:
         oauth_provider=user.oauth_provider,
         created_at=user.created_at,
         quota=quota_resp,
+    )
+
+
+@router.get("/providers", response_model=OAuthProviderConfigResponse)
+async def oauth_provider_config() -> OAuthProviderConfigResponse:
+    """Expose only public OAuth IDs that the backend is ready to verify."""
+    google_client_id = settings.GOOGLE_CLIENT_ID.strip() or None
+    facebook_app_id = (
+        settings.FACEBOOK_APP_ID.strip()
+        if settings.FACEBOOK_APP_ID.strip() and settings.FACEBOOK_APP_SECRET.strip()
+        else None
+    )
+    return OAuthProviderConfigResponse(
+        google_client_id=google_client_id,
+        facebook_app_id=facebook_app_id,
     )
 
 
@@ -159,7 +175,7 @@ async def google_login(
 ) -> AuthResponse:
     """Authenticate via Google ID token, creating or updating user, and returning JWT tokens."""
     service = AuthService(UserRepository(db))
-    user = await service.google_login(payload.id_token)
+    user = await service.google_login(payload.id_token, requested_role=payload.role)
     access_token = service.build_access_token(user.id, user.token_version or 0)
     refresh_token = service.build_refresh_token(user.id, user.token_version or 0)
     result = AuthResponse(
@@ -180,7 +196,7 @@ async def facebook_login(
 ) -> AuthResponse:
     """Authenticate via Facebook access token, creating or updating user, and returning JWT tokens."""
     service = AuthService(UserRepository(db))
-    user = await service.facebook_login(payload.access_token)
+    user = await service.facebook_login(payload.access_token, requested_role=payload.role)
     access_token = service.build_access_token(user.id, user.token_version or 0)
     refresh_token = service.build_refresh_token(user.id, user.token_version or 0)
     result = AuthResponse(

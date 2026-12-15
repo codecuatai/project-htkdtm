@@ -65,6 +65,25 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not seed default categories on startup: %s", exc)
 
+    # Seed a useful demo catalog when courses are missing. This makes a fresh
+    # local install usable immediately and repairs partially seeded databases.
+    try:
+        from app.core.cache import RedisCache
+        from app.core.database import AsyncSessionLocal
+        from app.scripts.seed_smartedu_courses import seed_smartedu_data
+
+        async with AsyncSessionLocal() as db:
+            seed_result = await seed_smartedu_data(db)
+        if seed_result["created_courses"] or seed_result["updated_courses"]:
+            await RedisCache().delete_pattern("cache:courses:*")
+            logger.info(
+                "Demo catalog ready: %d added, %d repaired",
+                seed_result["created_courses"],
+                seed_result["updated_courses"],
+            )
+    except Exception as exc:
+        logger.warning("Could not seed demo courses on startup: %s", exc)
+
     # Periodic background task to sync active AI keys on startup and persist usage metrics to DB
     import asyncio
     async def _periodic_key_usage_sync():

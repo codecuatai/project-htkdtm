@@ -21,15 +21,18 @@ interface EmbedInfo {
 
 export function AdminBI() {
   const [active, setActive] = useState('d1')
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
   const [reloadKey, setReloadKey] = useState(0)
+  const requestKey = `${active}:${reloadKey}`
+  const [requestState, setRequestState] = useState<{ key: string; error: string | null }>({
+    key: '',
+    error: null,
+  })
+  const loading = requestState.key !== requestKey
+  const error = loading ? null : requestState.error
   const mountRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError(null)
     ;(async () => {
       try {
         const res = await api.get<EmbedInfo>(`/admin/bi/embed?dashboard=${active}`)
@@ -49,20 +52,20 @@ export function AdminBI() {
           iframe.style.height = '100%'
           iframe.style.border = '0'
         }
+        if (!cancelled) setRequestState({ key: requestKey, error: null })
       } catch {
         if (!cancelled) {
-          setError(
-            'Không tải được dashboard BI. Dịch vụ Superset có thể đang khởi động (30–60 giây), vui lòng thử lại.',
-          )
+          setRequestState({
+            key: requestKey,
+            error: 'Không tải được dashboard BI. Dịch vụ Superset có thể đang khởi động (30–60 giây), vui lòng thử lại.',
+          })
         }
-      } finally {
-        if (!cancelled) setLoading(false)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [active, reloadKey])
+  }, [active, reloadKey, requestKey])
 
   return (
     <div className="space-y-4">
