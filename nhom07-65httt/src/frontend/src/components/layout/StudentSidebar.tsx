@@ -8,14 +8,13 @@ import {
   BookOpen,
   FileText,
   Layers,
-  User,
-  LogOut,
   Compass,
   GraduationCap,
   Flame,
   MessagesSquare,
   Sparkles,
   ChevronDown,
+  ChevronRight,
   FileCheck2,
   ClipboardCheck,
   Wand2,
@@ -55,7 +54,6 @@ export function StudentSidebar() {
   const router = useRouter()
   const pathname = usePathname() ?? ''
   const user = useAppStore((s) => s.auth.user)!
-  const logout = useAppStore((s) => s.auth.logout)
   const [stats, setStats] = useState<{ streak_days?: number; daily_goal_percent?: number } | null>(null)
 
   const isInGroup = (items: NavItem[]) =>
@@ -181,11 +179,20 @@ export function StudentSidebar() {
         {renderAccordion('Công cụ học AI', Wand2, aiToolNavItems, toolsOpen, () => setToolsOpen((v) => !v))}
       </nav>
 
-      {/* Compact 1-line Streak & Goal */}
-      <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5 space-y-1.5">
+      {/* Clickable Personal Streak Card -> Leaderboard */}
+      <button
+        type="button"
+        onClick={() => router.push('/app/student/streak')}
+        className={cn(
+          'group w-full rounded-2xl border px-3.5 py-3 text-left space-y-2 transition-all duration-150',
+          pathname.startsWith('/app/student/streak')
+            ? 'border-amber-500/60 bg-amber-500/10 shadow-xs'
+            : 'border-border/70 bg-gradient-to-br from-amber-500/[0.06] via-orange-500/[0.04] to-surface-elevated hover:border-amber-500/50 hover:shadow-xs'
+        )}
+      >
         <div className="flex items-center justify-between text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
-            <Flame className="h-3.5 w-3.5 text-amber-500" />
+          <span className="inline-flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400">
+            <Flame className="h-4 w-4 text-amber-500" />
             {`Chuỗi ${streakDays} ngày`}
           </span>
           <span className="text-2xs font-semibold text-muted-foreground">{`${goalPercent}%`}</span>
@@ -196,30 +203,11 @@ export function StudentSidebar() {
             style={{ width: `${Math.min(100, Math.max(5, goalPercent))}%` }}
           />
         </div>
-      </div>
-
-      {/* Footer Actions */}
-      <div className="flex flex-col gap-0.5 pt-2 border-t border-border/70">
-        <button
-          type="button"
-          onClick={() => router.push('/app/student/profile')}
-          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground/80 dark:text-slate-200 hover:bg-muted/70 hover:text-foreground transition-colors"
-        >
-          <User className="h-4 w-4 text-muted-foreground" />
-          <span>Hồ sơ & Cài đặt</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            logout()
-            router.push('/welcome')
-          }}
-          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground/80 dark:text-slate-200 hover:bg-destructive/10 hover:text-destructive transition-colors"
-        >
-          <LogOut className="h-4 w-4" />
-          <span>Đăng xuất</span>
-        </button>
-      </div>
+        <div className="flex items-center justify-between text-2xs text-muted-foreground">
+          <span>Bảng xếp hạng học tập</span>
+          <ChevronRight className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5" />
+        </div>
+      </button>
     </div>
   )
 }

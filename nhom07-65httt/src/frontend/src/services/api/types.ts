@@ -532,6 +532,41 @@ export interface DashboardResponse {
   recent_activity: DashboardActivity[]
 }
 
+export interface StreakDayStatus {
+  date: string
+  label: string
+  active: boolean
+  is_today: boolean
+}
+
+export interface StreakMilestone {
+  days: number
+  title: string
+  unlocked: boolean
+  progress_percent: number
+}
+
+export interface StreakLeaderboardEntry {
+  rank: number
+  user_id: string
+  full_name: string
+  avatar_url: string | null
+  current_streak: number
+  longest_streak: number
+  weekly_activities: number
+  active_today: boolean
+  is_current_user: boolean
+}
+
+export interface StreakLeaderboardResponse {
+  scope: 'global' | 'friends'
+  total_students: number
+  me: StreakLeaderboardEntry
+  week_days: StreakDayStatus[]
+  milestones: StreakMilestone[]
+  leaderboard: StreakLeaderboardEntry[]
+}
+
 export interface AudioSummaryResponse {
   lesson_id: string
   lesson_title: string

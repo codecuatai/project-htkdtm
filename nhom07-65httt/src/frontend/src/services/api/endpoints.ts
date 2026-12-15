@@ -1,5 +1,5 @@
 import { api, getAccessToken } from './client'
-import type { AuthUser, AuthResponse, DocumentItem, ChatSession, Citation, ChatMessage, ChatAskResponse, CourseChatMessage, SocialChatUser, SocialChatRoom, SocialChatMessage, Category, CourseMaterial, Course, Section, Lesson, Attachment, Quiz, Question, Answer, QuizAttempt, QuizStudent, QuizAttemptResult, WeaknessSummaryResponse, RemedialQuizResponse, LessonMindmapResponse, Assignment, AssignmentSubmission, Discussion, NotificationItem, WishlistItem, Announcement, Review, PaymentIntentResponse, Enrollment, MaterialProgressResponse, MaterialProgress, DashboardResponse, AudioSummaryResponse, AiApiKey, AiProviderSetting, CourseDiscussionItem, Note } from './types'
+import type { AuthUser, AuthResponse, DocumentItem, ChatSession, Citation, ChatMessage, ChatAskResponse, CourseChatMessage, SocialChatUser, SocialChatRoom, SocialChatMessage, Category, CourseMaterial, Course, Section, Lesson, Attachment, Quiz, Question, Answer, QuizAttempt, QuizStudent, QuizAttemptResult, WeaknessSummaryResponse, RemedialQuizResponse, LessonMindmapResponse, Assignment, AssignmentSubmission, Discussion, NotificationItem, WishlistItem, Announcement, Review, PaymentIntentResponse, Enrollment, MaterialProgressResponse, MaterialProgress, DashboardResponse, StreakLeaderboardResponse, AudioSummaryResponse, AiApiKey, AiProviderSetting, CourseDiscussionItem, Note } from './types'
 
 export const categoriesApi = {
   list: () => api.get<Category[]>('/categories'),
@@ -319,6 +319,8 @@ export const paymentsApi = {
 
 export const dashboardApi = {
   getMyDashboard: () => api.get<DashboardResponse>('/dashboard/my-dashboard'),
+  getStreakLeaderboard: (scope: 'global' | 'friends' = 'global', limit = 20) =>
+    api.get<StreakLeaderboardResponse>('/dashboard/streak-leaderboard', { params: { scope, limit } }),
 }
 
 export const authApi = {
