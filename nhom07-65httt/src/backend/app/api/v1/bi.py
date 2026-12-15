@@ -48,6 +48,15 @@ async def bi_embed(
             token = await _superset_login(client)
             auth = {"Authorization": f"Bearer {token}"}
 
+            csrf_resp = await client.get("/api/v1/security/csrf_token/", headers=auth)
+            csrf_resp.raise_for_status()
+            csrf_token = csrf_resp.json()["result"]
+            write_headers = {
+                **auth,
+                "X-CSRFToken": csrf_token,
+                "Referer": settings.SUPERSET_URL.rstrip("/"),
+            }
+
             listed = await client.get(
                 "/api/v1/dashboard/",
                 params={"q": f"(filters:!((col:dashboard_title,opr:ct,value:'{key.upper()} -')),page_size:20)"},
@@ -66,7 +75,7 @@ async def bi_embed(
                 created = await client.post(
                     f"/api/v1/dashboard/{dash_id}/embedded",
                     json={"allowed_domains": []},
-                    headers=auth,
+                    headers=write_headers,
                 )
                 created.raise_for_status()
                 embedded_uuid = created.json()["result"]["uuid"]
@@ -82,7 +91,7 @@ async def bi_embed(
                     "resources": [{"type": "dashboard", "id": embedded_uuid}],
                     "rls": [],
                 },
-                headers=auth,
+                headers=write_headers,
             )
             guest.raise_for_status()
             guest_token = guest.json()["token"]

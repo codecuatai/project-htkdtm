@@ -15,3 +15,4 @@ jobs:
         run: |
           curl -fsS --max-time 20 "https://learninghubs-api-3fdfcd0a3a60.herokuapp.com/health" > /dev/null || true
           curl -fsS --max-time 20 "https://learninghubs-ai-0f766ec62121.herokuapp.com/health" > /dev/null || true
+          curl -fsS --max-time 25 "https://learninghubs-bi-29026b35d5a0.herokuapp.com/health" > /dev/null || true
