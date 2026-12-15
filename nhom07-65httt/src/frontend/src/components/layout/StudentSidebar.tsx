@@ -7,20 +7,18 @@ import {
   Home,
   BookOpen,
   FileText,
-  BookOpen as QuizIcon,
   Layers,
   User,
   LogOut,
   Compass,
-  Heart,
   GraduationCap,
   Flame,
   MessagesSquare,
   Sparkles,
-  ChevronRight,
+  ChevronDown,
   FileCheck2,
   ClipboardCheck,
-  ShoppingCart,
+  Wand2,
 } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { Avatar } from '../ui/Avatar'
@@ -31,27 +29,26 @@ interface NavItem {
   label: string
   icon: typeof Home
   path: string
-  badge?: string
-  badgeVariant?: 'primary' | 'success' | 'warning' | 'purple'
 }
 
-const mainNavItems: NavItem[] = [
-  { id: 'dashboard', label: 'Bảng điều khiển', icon: Home, path: '/app/student/dashboard' },
-  { id: 'intake-test', label: 'Kiểm tra đầu vào', icon: ClipboardCheck, path: '/app/student/intake-test', badge: 'Đầu vào', badgeVariant: 'success' },
-  { id: 'recommendations', label: 'Gợi ý khóa học AI', icon: Sparkles, path: '/app/student/recommendations', badge: 'AI', badgeVariant: 'purple' },
-  { id: 'roadmap', label: 'Lộ trình kỹ năng', icon: GraduationCap, path: '/app/student/roadmap', badge: 'Roadmap', badgeVariant: 'primary' },
+const primaryNavItems: NavItem[] = [
+  { id: 'dashboard', label: 'Tổng quan', icon: Home, path: '/app/student/dashboard' },
   { id: 'courses', label: 'Khóa học của tôi', icon: BookOpen, path: '/app/student/courses' },
-  { id: 'browse', label: 'Khám phá khóa học', icon: Compass, path: '/app/student/browse' },
-  { id: 'wishlist', label: 'Đã lưu yêu thích', icon: Heart, path: '/app/student/wishlist' },
-  { id: 'cart', label: 'Giỏ hàng', icon: ShoppingCart, path: '/app/student/cart' },
-  { id: 'friends-chat', label: 'Trò chuyện bạn bè', icon: MessagesSquare, path: '/app/student/friends-chat' },
+  { id: 'browse', label: 'Khám phá', icon: Compass, path: '/app/student/browse' },
+  { id: 'friends-chat', label: 'Trò chuyện', icon: MessagesSquare, path: '/app/student/friends-chat' },
 ]
 
-const toolNavItems: NavItem[] = [
-  { id: 'quiz', label: 'Tạo trắc nghiệm AI', icon: QuizIcon, path: '/app/student/quiz', badge: 'Mới', badgeVariant: 'primary' },
-  { id: 'flashcards', label: 'Thẻ ghi nhớ Flashcards', icon: Layers, path: '/app/student/flashcards' },
-  { id: 'essay', label: 'Chấm bài luận AI', icon: FileCheck2, path: '/app/student/essay' },
-  { id: 'documents', label: 'Tài liệu học tập', icon: FileText, path: '/app/student/documents' },
+const roadmapNavItems: NavItem[] = [
+  { id: 'intake-test', label: 'Kiểm tra đầu vào', icon: ClipboardCheck, path: '/app/student/intake-test' },
+  { id: 'recommendations', label: 'Gợi ý khóa học', icon: Sparkles, path: '/app/student/recommendations' },
+  { id: 'roadmap', label: 'Lộ trình kỹ năng', icon: GraduationCap, path: '/app/student/roadmap' },
+]
+
+const aiToolNavItems: NavItem[] = [
+  { id: 'quiz', label: 'Trắc nghiệm AI', icon: BookOpen, path: '/app/student/quiz' },
+  { id: 'flashcards', label: 'Thẻ ghi nhớ', icon: Layers, path: '/app/student/flashcards' },
+  { id: 'essay', label: 'Chấm bài luận', icon: FileCheck2, path: '/app/student/essay' },
+  { id: 'documents', label: 'Tài liệu', icon: FileText, path: '/app/student/documents' },
 ]
 
 export function StudentSidebar() {
@@ -60,6 +57,12 @@ export function StudentSidebar() {
   const user = useAppStore((s) => s.auth.user)!
   const logout = useAppStore((s) => s.auth.logout)
   const [stats, setStats] = useState<{ streak_days?: number; daily_goal_percent?: number } | null>(null)
+
+  const isInGroup = (items: NavItem[]) =>
+    items.some((item) => pathname === item.path || pathname.startsWith(`${item.path}/`))
+
+  const [roadmapOpen, setRoadmapOpen] = useState(() => isInGroup(roadmapNavItems))
+  const [toolsOpen, setToolsOpen] = useState(() => isInGroup(aiToolNavItems))
 
   useEffect(() => {
     let isMounted = true
@@ -77,152 +80,141 @@ export function StudentSidebar() {
     }
   }, [])
 
-  const renderNavButton = (item: NavItem) => {
+  const renderNavButton = (item: NavItem, compact = false) => {
     const active = pathname === item.path || pathname.startsWith(`${item.path}/`)
     const Icon = item.icon
     return (
       <button
         key={item.id}
+        type="button"
         onClick={() => router.push(item.path)}
         className={cn(
-          'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-all duration-200',
+          'group relative flex items-center gap-2.5 rounded-xl text-left text-sm font-medium transition-colors duration-150',
+          compact ? 'px-3 py-2 text-[13px]' : 'px-3 py-2.5',
           active
-            ? 'bg-primary/10 text-primary font-semibold shadow-xs'
-            : 'text-foreground/85 dark:text-slate-200 hover:bg-muted/80 hover:text-foreground'
+            ? 'bg-primary/10 text-primary font-semibold'
+            : 'text-foreground/80 dark:text-slate-200 hover:bg-muted/80 hover:text-foreground'
         )}
       >
-        {/* Left active glow bar */}
         {active && (
-          <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-primary" />
+          <span className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-1 rounded-r-full bg-primary" />
         )}
-        <div
+        <Icon
           className={cn(
-            'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-105',
-            active
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-muted/70 text-muted-foreground dark:text-slate-300 group-hover:bg-primary/15 group-hover:text-primary'
+            'shrink-0 transition-colors',
+            compact ? 'h-3.5 w-3.5' : 'h-4 w-4',
+            active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'
           )}
-        >
-          <Icon className="h-4 w-4" />
-        </div>
-
+        />
         <span className="flex-1 truncate">{item.label}</span>
-
-        {item.badge && (
-          <span
-            className={cn(
-              'px-1.5 py-0.5 rounded-md text-3xs font-bold uppercase tracking-wider',
-              item.badgeVariant === 'purple' && 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/25',
-              item.badgeVariant === 'primary' && 'bg-primary/15 text-primary border border-primary/25',
-              item.badgeVariant === 'success' && 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25'
-            )}
-          >
-            {item.badge}
-          </span>
-        )}
-
-        {active && !item.badge && (
-          <ChevronRight className="h-3.5 w-3.5 text-primary opacity-60" />
-        )}
       </button>
     )
   }
 
+  const renderAccordion = (
+    label: string,
+    Icon: typeof Sparkles,
+    items: NavItem[],
+    open: boolean,
+    toggle: () => void,
+  ) => {
+    const groupActive = isInGroup(items)
+    const expanded = open || groupActive
+    return (
+      <div className="flex flex-col gap-0.5">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={expanded}
+          className={cn(
+            'flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors duration-150',
+            groupActive
+              ? 'text-primary font-semibold bg-primary/5'
+              : 'text-foreground/80 dark:text-slate-200 hover:bg-muted/80 hover:text-foreground'
+          )}
+        >
+          <Icon className={cn('h-4 w-4 shrink-0', groupActive ? 'text-primary' : 'text-muted-foreground')} />
+          <span className="flex-1 truncate">{label}</span>
+          <ChevronDown
+            className={cn(
+              'h-3.5 w-3.5 text-muted-foreground transition-transform duration-200',
+              expanded && 'rotate-180'
+            )}
+          />
+        </button>
+        {expanded && (
+          <div className="ml-3 flex flex-col gap-0.5 border-l border-border/70 pl-2.5 py-0.5">
+            {items.map((item) => renderNavButton(item, true))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const streakDays = stats?.streak_days ?? 1
+  const goalPercent = stats?.daily_goal_percent ?? 50
+
   return (
     <div className="flex h-full flex-col gap-4 font-body">
-      {/* Profile Card */}
-      <div 
+      {/* Compact Profile Row */}
+      <button
+        type="button"
         onClick={() => router.push('/app/student/profile')}
-        className="group flex items-center gap-3 rounded-2xl border border-border/80 bg-gradient-to-br from-surface-elevated to-muted/30 p-3 shadow-xs cursor-pointer hover:border-primary/40 hover:shadow-soft transition-all duration-200"
+        className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-surface-elevated p-2.5 text-left hover:border-primary/40 transition-colors"
       >
-        <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="md" status="online" />
+        <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="sm" status="online" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+          <p className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
             {user.name}
           </p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span className="inline-flex items-center gap-1 text-2xs font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">
-              <GraduationCap className="h-3 w-3" />
-              Học viên
-            </span>
-          </div>
+          <p className="text-2xs text-muted-foreground">Học viên</p>
         </div>
-      </div>
+      </button>
 
-      {/* Navigation Groups */}
-      <div className="flex-1 flex flex-col gap-5 overflow-y-auto scrollbar-thin pr-1">
-        {/* Main section */}
-        <div className="flex flex-col gap-1">
-          <span className="px-3 text-3xs font-bold uppercase tracking-widest text-muted-foreground dark:text-slate-400 mb-1">
-            Học tập
+      {/* Simplified Navigation */}
+      <nav className="flex-1 flex flex-col gap-1 overflow-y-auto scrollbar-thin pr-0.5">
+        {primaryNavItems.map((item) => renderNavButton(item))}
+
+        <div className="my-2 border-t border-border/60" />
+
+        {renderAccordion('Lộ trình AI', Sparkles, roadmapNavItems, roadmapOpen, () => setRoadmapOpen((v) => !v))}
+        {renderAccordion('Công cụ học AI', Wand2, aiToolNavItems, toolsOpen, () => setToolsOpen((v) => !v))}
+      </nav>
+
+      {/* Compact 1-line Streak & Goal */}
+      <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5 space-y-1.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+            <Flame className="h-3.5 w-3.5 text-amber-500" />
+            {`Chuỗi ${streakDays} ngày`}
           </span>
-          {mainNavItems.map(renderNavButton)}
+          <span className="text-2xs font-semibold text-muted-foreground">{`${goalPercent}%`}</span>
         </div>
-
-        {/* AI Tools section */}
-        <div className="flex flex-col gap-1">
-          <span className="px-3 text-3xs font-bold uppercase tracking-widest text-muted-foreground dark:text-slate-400 mb-1 flex items-center gap-1.5">
-            <Sparkles className="h-3 w-3 text-purple-500" />
-            Công cụ AI thông minh
-          </span>
-          {toolNavItems.map(renderNavButton)}
+        <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-amber-500 to-primary rounded-full transition-all duration-500"
+            style={{ width: `${Math.min(100, Math.max(5, goalPercent))}%` }}
+          />
         </div>
-
-        {/* Daily Streak Card */}
-        {(() => {
-          const streakDays = stats?.streak_days ?? 1
-          const goalPercent = stats?.daily_goal_percent ?? 50
-          return (
-            <div className="mt-auto mx-1 rounded-2xl border border-border/70 bg-gradient-to-br from-amber-500/5 via-orange-500/5 to-surface-elevated p-3.5 space-y-2.5 shadow-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400">
-                  <div className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500/20">
-                    <Flame className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
-                  </div>
-                  <span>{`Chuỗi ${streakDays} ngày`}</span>
-                </div>
-                <span className="text-2xs font-bold text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded-md">
-                  Mục tiêu ngày
-                </span>
-              </div>
-              
-              <div className="space-y-1">
-                <div className="flex justify-between text-2xs font-medium text-muted-foreground">
-                  <span>Tiến độ hoàn thành</span>
-                  <span className="font-bold text-foreground">{`${goalPercent}%`}</span>
-                </div>
-                <div className="h-2 w-full bg-muted/80 rounded-full overflow-hidden p-0.5 ring-1 ring-border/30">
-                  <div 
-                    className="h-full bg-gradient-to-r from-amber-500 via-orange-500 to-primary rounded-full transition-all duration-500"
-                    style={{ width: `${Math.min(100, Math.max(5, goalPercent))}%` }} 
-                  />
-                </div>
-              </div>
-              <p className="text-3xs text-muted-foreground text-center">
-                {goalPercent >= 100
-                  ? 'Tuyệt vời! Bạn đã hoàn thành mục tiêu hôm nay! 🎉'
-                  : 'Học thêm 1 bài giảng để hoàn thành mục tiêu hôm nay! ✨'}
-              </p>
-            </div>
-          )
-        })()}
       </div>
 
       {/* Footer Actions */}
-      <div className="flex flex-col gap-1 pt-3 border-t border-border/80">
+      <div className="flex flex-col gap-0.5 pt-2 border-t border-border/70">
         <button
+          type="button"
           onClick={() => router.push('/app/student/profile')}
-          className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-foreground/80 dark:text-slate-200 hover:bg-muted/70 hover:text-foreground transition-all duration-150"
+          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground/80 dark:text-slate-200 hover:bg-muted/70 hover:text-foreground transition-colors"
         >
-          <User className="h-4 w-4" />
+          <User className="h-4 w-4 text-muted-foreground" />
           <span>Hồ sơ & Cài đặt</span>
         </button>
         <button
+          type="button"
           onClick={() => {
             logout()
             router.push('/welcome')
           }}
-          className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-foreground/80 dark:text-slate-200 hover:bg-destructive/10 hover:text-destructive transition-all duration-150"
+          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-foreground/80 dark:text-slate-200 hover:bg-destructive/10 hover:text-destructive transition-colors"
         >
           <LogOut className="h-4 w-4" />
           <span>Đăng xuất</span>

@@ -8,7 +8,9 @@ import {
   User as UserIcon,
   Settings as SettingsIcon,
   HardDrive,
-  Zap
+  Zap,
+  Heart,
+  ShoppingCart
 } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { Avatar } from '../ui/Avatar'
@@ -217,6 +219,31 @@ export function Header() {
           )}
 
           <ThemeToggle />
+          {role === 'student' && (
+            <>
+              <Tooltip content="Khóa học đã lưu">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => router.push('/app/student/wishlist')}
+                  aria-label="Khóa học đã lưu"
+                >
+                  <Heart className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Giỏ hàng">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => router.push('/app/student/cart')}
+                  aria-label="Giỏ hàng"
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+            </>
+          )}
+
           <NotificationsDropdown
             notifications={notifications}
             unreadCount={unreadCount}
@@ -235,7 +262,7 @@ export function Header() {
             align="right"
             menuClassName="w-56 p-1.5"
             trigger={
-              <button
+              <div
                 className="flex items-center gap-2 rounded-md p-1 pr-2 hover:bg-muted transition"
                 aria-label="Menu tài khoản"
               >
@@ -244,7 +271,7 @@ export function Header() {
                   {user.name.split(' ')[0]}
                 </span>
                 <ChevronRight className="hidden md:block h-3.5 w-3.5 text-muted-foreground -rotate-90" />
-              </button>
+              </div>
             }
             items={[
               { id: 'profile', label: 'Hồ sơ cá nhân', icon: <UserIcon /> },
