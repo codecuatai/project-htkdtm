@@ -34,8 +34,11 @@ def test_mock_payment_token_generation_and_verification():
 
 
 @pytest.mark.asyncio
-async def test_vnpay_and_momo_mock_url_fallback():
+async def test_vnpay_and_momo_mock_url_fallback(monkeypatch):
     """Verify VNPay and MoMo generate valid mock URLs containing method names when unconfigured."""
+    # Mock payments are opt-in so production never silently creates simulated checkouts.
+    monkeypatch.setattr("app.services.payment_gateway_service.settings.ENABLE_MOCK_PAYMENT", True)
+
     vnpay = VNPayService()
     vnpay.merchant_id = ""
     vnpay.hash_secret = ""
