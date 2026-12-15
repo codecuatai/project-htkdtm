@@ -132,6 +132,7 @@ export function StudentProfile() {
   }, [user?.email, user?.id])
 
   const displayName = fullName.trim() || user?.name || user?.email || 'Học viên'
+  const hasPassword = user?.has_password ?? !user?.oauth_provider
   const initials = useMemo(() => {
     return displayName
       .split(' ')
@@ -207,7 +208,7 @@ export function StudentProfile() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!currentPassword) {
+    if (hasPassword && !currentPassword) {
       toast({ type: 'warning', title: 'Vui lòng nhập mật khẩu hiện tại' })
       return
     }
@@ -215,7 +216,7 @@ export function StudentProfile() {
       toast({ type: 'warning', title: 'Mật khẩu mới phải có ít nhất 8 ký tự' })
       return
     }
-    if (newPassword === currentPassword) {
+    if (hasPassword && newPassword === currentPassword) {
       toast({ type: 'warning', title: 'Mật khẩu mới phải khác mật khẩu hiện tại' })
       return
     }
@@ -226,8 +227,10 @@ export function StudentProfile() {
 
     setSavingPassword(true)
     try {
-      const res = await authApi.changePassword(currentPassword, newPassword)
-      toast({ type: 'success', title: res.data.message || 'Đổi mật khẩu thành công' })
+      const res = hasPassword
+        ? await authApi.changePassword(currentPassword, newPassword)
+        : await authApi.setPassword(newPassword)
+      toast({ type: 'success', title: res.data.message || (hasPassword ? 'Đổi mật khẩu thành công' : 'Đã tạo mật khẩu đăng nhập') })
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
@@ -236,7 +239,9 @@ export function StudentProfile() {
       const errorMsg =
         (err as { response?: { data?: { message?: string; detail?: string } } })?.response?.data?.message ||
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại.'
+        (hasPassword
+          ? 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại.'
+          : 'Không thể tạo mật khẩu. Vui lòng thử lại.')
       toast({ type: 'error', title: errorMsg })
     } finally {
       setSavingPassword(false)
@@ -269,7 +274,7 @@ export function StudentProfile() {
       <div className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/10 via-accent/5 to-surface-elevated p-5 sm:p-6 shadow-soft">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <Avatar fallback={initials} size="xl" className="ring-4 ring-surface-elevated shadow-md" />
+            <Avatar src={user?.avatar_url ?? undefined} fallback={initials} size="xl" className="ring-4 ring-surface-elevated shadow-md" />
             <div>
               <div className="mb-1.5 flex flex-wrap items-center gap-2">
                 <Badge variant="primary" label={roleLabel} dot />
@@ -441,35 +446,39 @@ export function StudentProfile() {
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-base font-semibold text-foreground">Đổi mật khẩu</h2>
+                <h2 className="text-base font-semibold text-foreground">{hasPassword ? 'Đổi mật khẩu' : 'Tạo mật khẩu đăng nhập'}</h2>
                 <p className="text-xs text-muted-foreground">
-                  Thay đổi mật khẩu đăng nhập để bảo vệ an toàn cho tài khoản và dữ liệu học tập.
+                  {hasPassword
+                    ? 'Thay đổi mật khẩu đăng nhập để bảo vệ an toàn cho tài khoản và dữ liệu học tập.'
+                    : `Bạn đang đăng nhập bằng ${user?.oauth_provider === 'facebook' ? 'Facebook' : user?.oauth_provider === 'google' ? 'Google' : 'tài khoản liên kết'}. Tạo mật khẩu để có thể đăng nhập thêm bằng email.`}
                 </p>
               </div>
             </div>
 
             <form onSubmit={handleChangePassword} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Mật khẩu hiện tại</label>
-                <div className="relative max-w-lg">
-                  <input
-                    type={showCurrent ? 'text' : 'password'}
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu bạn đang sử dụng"
-                    className="w-full rounded-lg border border-input bg-surface-elevated px-3 py-2 text-sm text-foreground shadow-sm transition placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 pr-10"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrent((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition p-1"
-                    aria-label={showCurrent ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  >
-                    {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+              {hasPassword && (
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Mật khẩu hiện tại</label>
+                  <div className="relative max-w-lg">
+                    <input
+                      type={showCurrent ? 'text' : 'password'}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu bạn đang sử dụng"
+                      className="w-full rounded-lg border border-input bg-surface-elevated px-3 py-2 text-sm text-foreground shadow-sm transition placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrent((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition p-1"
+                      aria-label={showCurrent ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid gap-4 sm:grid-cols-2 max-w-lg">
                 <div className="space-y-1.5">
@@ -521,11 +530,11 @@ export function StudentProfile() {
                 <Button
                   type="submit"
                   loading={savingPassword}
-                  disabled={!currentPassword || !newPassword || !confirmPassword || savingPassword}
+                  disabled={(hasPassword && !currentPassword) || !newPassword || !confirmPassword || savingPassword}
                   icon={<Lock className="h-4 w-4" />}
                   className="font-medium"
                 >
-                  Cập nhật mật khẩu
+                  {hasPassword ? 'Cập nhật mật khẩu' : 'Tạo mật khẩu'}
                 </Button>
               </div>
             </form>

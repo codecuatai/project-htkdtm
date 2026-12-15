@@ -234,11 +234,9 @@ function AuthShell({ variant }: { variant: Variant }) {
       setFacebookSdkStatus('ready')
     }
 
-    if (!appId || !fbWin) {
-      setFacebookSdkStatus('error')
-    } else if (fbWin.FB) {
+    if (appId && fbWin?.FB) {
       initializeFacebookSdk()
-    } else {
+    } else if (appId && fbWin) {
       let script = document.getElementById('facebook-jssdk') as HTMLScriptElement | null
       if (!script) {
         script = document.createElement('script')

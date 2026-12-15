@@ -92,12 +92,23 @@ export function Flashcards() {
       if (!setId) return { status: 'pending' }
       try {
         const res = await studyApi.getFlashcard(setId)
-        const data = res.data as { items?: Array<{ id: string; front: string; back: string }> }
+        const data = res.data as { items?: Array<{ id: string; front: string; back: string }>; generation_status?: string; error?: string }
         if (data.items && data.items.length > 0) {
           return { status: 'ready', data: data.items }
         }
+        if (data.generation_status === 'failed') {
+          return { status: 'failed', error: data.error || 'Không thể tạo thẻ. Kiểm tra cấu hình Gemini API rồi thử lại.' }
+        }
         return { status: 'processing' }
-      } catch {
+      } catch (caught) {
+        const response = (caught as { response?: { status?: number; data?: { detail?: unknown } } })?.response
+        if (response?.status) {
+          const detail = response.data?.detail
+          return {
+            status: 'failed',
+            error: typeof detail === 'string' ? detail : 'Không thể kiểm tra trạng thái tạo thẻ. Hãy thử lại.',
+          }
+        }
         return { status: 'processing' }
       }
     },
@@ -112,7 +123,8 @@ export function Flashcards() {
       void loadSets()
     },
     errorTitle: 'Không thể khởi tạo bộ thẻ ghi nhớ',
-    timeoutTitle: 'Quá thời gian tạo bộ thẻ ghi nhớ'
+    timeoutTitle: 'Quá thời gian tạo bộ thẻ ghi nhớ',
+    onError: () => { void loadSets() },
   })
 
   const handleGenerate = async () => {

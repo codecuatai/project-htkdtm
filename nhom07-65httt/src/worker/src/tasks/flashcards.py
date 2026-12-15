@@ -17,7 +17,7 @@ def generate_flashcards_task(self, flashcard_id: str, document_id: str, set_name
         # not just the first few paragraphs.
         context, total_chunks = build_document_context(document_id)
         if not context:
-            return {"status": "error", "message": "Document has no indexed content yet"}
+            raise ValueError("Tài liệu chưa có nội dung được lập chỉ mục")
 
         import httpx
         from src.core.config import settings
@@ -36,6 +36,8 @@ def generate_flashcards_task(self, flashcard_id: str, document_id: str, set_name
         response.raise_for_status()
         data = response.json()
         items = data.get("items", [])
+        if not items:
+            raise ValueError("AI không tạo được thẻ từ tài liệu này")
 
         # Store in Database
         if items:
@@ -61,4 +63,12 @@ def generate_flashcards_task(self, flashcard_id: str, document_id: str, set_name
 
     except Exception as exc:
         logger.warning("generate_flashcards_task failed for %s: %s", document_id, exc)
+        # Do not retry provider configuration or client errors. The API reads
+        # the Celery result and turns this into a visible failed state.
+        try:
+            import httpx
+            if isinstance(exc, httpx.HTTPStatusError) and (exc.response.status_code < 500 or exc.response.status_code == 503):
+                raise exc
+        except ImportError:
+            pass
         raise self.retry(exc=exc, countdown=15)

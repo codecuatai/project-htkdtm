@@ -55,7 +55,7 @@ def get_quiz_job_status(job_id: str) -> dict:
         return {
             "job_id": job_id,
             "status": "failed",
-            "error": "Quiz generation failed"
+            "error": "Không thể tạo đề. Hãy kiểm tra khóa Gemini API trong Quản trị → Khóa API & AI rồi thử lại."
         }
     else:
         return {

@@ -8,6 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.cache import RedisCache
 from app.dependencies.auth import ensure_owner_or_admin, require_admin, require_roles
 from app.dependencies.db import get_db
 from app.models.course import Course
@@ -76,6 +77,7 @@ async def submit_course_for_review(
         ip_address=extract_client_ip(request),
     )
     await db.commit()
+    await RedisCache().delete_pattern("cache:courses:*")
     return {"id": str(course.id), "status": course.status}
 
 
@@ -123,11 +125,17 @@ async def list_course_approvals(
     items: list[dict[str, Any]] = []
     for c in courses:
         raw_status = (c.status or "draft").lower()
-        mapped_status = (
-            raw_status
-            if raw_status in {"pending_review", "published", "rejected"}
-            else "pending_review"
-        )
+        approval_status = (c.approval_status or "draft").lower()
+        if raw_status == "rejected" or approval_status == "rejected":
+            mapped_status = "rejected"
+        elif raw_status == "published" and approval_status == "approved":
+            mapped_status = "published"
+        elif approval_status == "pending_review":
+            # A lecturer can set status=published before admin review. Keep
+            # that course in the pending queue until approval_status is approved.
+            mapped_status = "pending_review"
+        else:
+            mapped_status = "draft"
         lg = latest_log_by_course.get(c.id)
         skills = [t.strip() for t in (c.tags or "").split(",") if t.strip()]
         items.append(
@@ -162,6 +170,11 @@ async def approve_course(
     course = (await db.execute(select(Course).where(Course.id == course_id))).scalar_one_or_none()
     if course is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy khóa học.")
+    if course.approval_status != "pending_review":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Khóa học chưa được giảng viên gửi duyệt hoặc đã được xử lý.",
+        )
 
     before_state = {"status": course.status, "approval_status": course.approval_status}
     course.status = "published"
@@ -186,6 +199,7 @@ async def approve_course(
         ip_address=extract_client_ip(request),
     )
     await db.commit()
+    await RedisCache().delete_pattern("cache:courses:*")
     return {
         "id": str(course.id),
         "status": "published",
@@ -205,6 +219,11 @@ async def reject_course(
     course = (await db.execute(select(Course).where(Course.id == course_id))).scalar_one_or_none()
     if course is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy khóa học.")
+    if course.approval_status != "pending_review":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Chỉ có thể từ chối khóa học đang chờ duyệt.",
+        )
 
     before_state = {"status": course.status, "approval_status": course.approval_status}
     course.status = "rejected"
@@ -230,6 +249,7 @@ async def reject_course(
         ip_address=extract_client_ip(request),
     )
     await db.commit()
+    await RedisCache().delete_pattern("cache:courses:*")
     return {
         "id": str(course.id),
         "status": "rejected",

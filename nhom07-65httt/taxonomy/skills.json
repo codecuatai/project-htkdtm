@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "taxonomy_version": "2026.11.1",
-  "updated_at": "2026-11-29",
+  "taxonomy_version": "2026.12.1",
+  "updated_at": "2026-12-15",
   "maintainer": "Triệu Thị Tuyết Mai (Nhóm 07 - 65HTTT)",
   "tracks": [
     {
@@ -33,6 +33,54 @@
       "name_vi": "DevOps cơ bản",
       "name_en": "DevOps Basics",
       "description": "Quản trị môi trường Linux, đóng gói Docker/Docker Compose, tự động hóa CI/CD, triển khai cloud và giám sát hệ thống."
+    },
+    {
+      "track_id": "ai-literacy",
+      "name_vi": "Năng lực hiểu biết và sử dụng AI",
+      "name_en": "AI literacy",
+      "description": "Nhóm kỹ năng năng lực hiểu biết và sử dụng ai phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "design-ux",
+      "name_vi": "Thiết kế đồ họa và trải nghiệm người dùng",
+      "name_en": "Design and UX",
+      "description": "Nhóm kỹ năng thiết kế đồ họa và trải nghiệm người dùng phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "digital-marketing",
+      "name_vi": "Tiếp thị số và nội dung",
+      "name_en": "Digital marketing",
+      "description": "Nhóm kỹ năng tiếp thị số và nội dung phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "business",
+      "name_vi": "Kinh doanh và nghiên cứu thị trường",
+      "name_en": "Business",
+      "description": "Nhóm kỹ năng kinh doanh và nghiên cứu thị trường phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "personal-finance",
+      "name_vi": "Tài chính cá nhân và đầu tư",
+      "name_en": "Personal finance",
+      "description": "Nhóm kỹ năng tài chính cá nhân và đầu tư phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "professional-communication",
+      "name_vi": "Giao tiếp và phối hợp công việc",
+      "name_en": "Communication",
+      "description": "Nhóm kỹ năng giao tiếp và phối hợp công việc phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "languages",
+      "name_vi": "Ngoại ngữ",
+      "name_en": "Languages",
+      "description": "Nhóm kỹ năng ngoại ngữ phục vụ học tập và công việc."
+    },
+    {
+      "track_id": "learning-skills",
+      "name_vi": "Kỹ năng tự học và quản lý công việc",
+      "name_en": "Learning skills",
+      "description": "Nhóm kỹ năng kỹ năng tự học và quản lý công việc phục vụ học tập và công việc."
     }
   ],
   "skills": [
@@ -849,7 +897,8 @@
       "aliases": [
         "EDA",
         "Exploratory data analysis",
-        "Phan tich du lieu"
+        "Phan tich du lieu",
+        "Analytics"
       ],
       "synonyms": [
         "EDA",
@@ -1001,7 +1050,8 @@
         "Power BI",
         "Data visualization",
         "Business Intelligence",
-        "BI dashboard"
+        "BI dashboard",
+        "Visualization"
       ],
       "synonyms": [
         "Apache Superset",
@@ -1179,7 +1229,8 @@
         "LLM",
         "Prompt engineering",
         "Retrieval-Augmented Generation",
-        "Gemini API"
+        "Gemini API",
+        "Prompt"
       ],
       "synonyms": [
         "RAG",
@@ -1322,6 +1373,904 @@
       ],
       "level_hint": "ADVANCED",
       "description": "Thiết kế endpoint kiểm tra sẵn sàng (/health/ready), ghi log có cấu trúc không lộ bí mật và theo dõi sự cố."
+    },
+    {
+      "skill_id": "ai-literacy",
+      "name": "AI literacy",
+      "canonical_name": "AI literacy",
+      "name_vi": "Năng lực hiểu biết về AI",
+      "name_en": "AI literacy",
+      "aliases": [
+        "AI literacy"
+      ],
+      "synonyms": [
+        "Năng lực hiểu biết về AI",
+        "AI awareness"
+      ],
+      "tracks": [
+        "ai-literacy",
+        "ai-ml-engineer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Hiểu khả năng, giới hạn và cách sử dụng AI có trách nhiệm để hỗ trợ học tập và công việc."
+    },
+    {
+      "skill_id": "generative-ai-literacy",
+      "name": "Generative AI literacy",
+      "canonical_name": "Generative AI literacy",
+      "name_vi": "Hiểu biết về AI tạo sinh",
+      "name_en": "Generative AI literacy",
+      "aliases": [
+        "AI tạo sinh"
+      ],
+      "synonyms": [
+        "Hiểu biết về AI tạo sinh",
+        "Generative AI"
+      ],
+      "tracks": [
+        "ai-literacy",
+        "ai-ml-engineer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Nhận biết cách AI tạo sinh tạo văn bản và nội dung, biết kiểm tra kết quả và sử dụng phù hợp."
+    },
+    {
+      "skill_id": "data-privacy-safety",
+      "name": "Data privacy and safety",
+      "canonical_name": "Data privacy and safety",
+      "name_vi": "An toàn và quyền riêng tư dữ liệu",
+      "name_en": "Data privacy and safety",
+      "aliases": [
+        "An toàn dữ liệu"
+      ],
+      "synonyms": [
+        "An toàn và quyền riêng tư dữ liệu",
+        "Data protection"
+      ],
+      "tracks": [
+        "ai-literacy",
+        "backend-developer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Bảo vệ thông tin cá nhân và dữ liệu nhạy cảm khi dùng công cụ số và dịch vụ AI."
+    },
+    {
+      "skill_id": "javascript-async-programming",
+      "name": "Asynchronous JavaScript",
+      "canonical_name": "Asynchronous JavaScript",
+      "name_vi": "Lập trình bất đồng bộ JavaScript",
+      "name_en": "Asynchronous JavaScript",
+      "aliases": [
+        "Async/Await"
+      ],
+      "synonyms": [
+        "Lập trình bất đồng bộ JavaScript",
+        "JavaScript async and await"
+      ],
+      "tracks": [
+        "frontend-developer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Sử dụng Promise, async và await để xử lý công việc bất đồng bộ trong JavaScript."
+    },
+    {
+      "skill_id": "design-tools",
+      "name": "Digital design tools",
+      "canonical_name": "Digital design tools",
+      "name_vi": "Công cụ thiết kế số",
+      "name_en": "Digital design tools",
+      "aliases": [
+        "Canva",
+        "Figma"
+      ],
+      "synonyms": [
+        "Công cụ thiết kế số",
+        "Visual design software"
+      ],
+      "tracks": [
+        "design-ux"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Sử dụng công cụ thiết kế giao diện và nội dung trực quan để tạo bản nháp và tài liệu số."
+    },
+    {
+      "skill_id": "code-review",
+      "name": "Code review",
+      "canonical_name": "Code review",
+      "name_vi": "Rà soát mã nguồn",
+      "name_en": "Code review",
+      "aliases": [
+        "Code review"
+      ],
+      "synonyms": [
+        "Rà soát mã nguồn",
+        "Peer code review"
+      ],
+      "tracks": [
+        "frontend-developer",
+        "backend-developer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Đọc thay đổi mã nguồn, phát hiện lỗi và đưa ra góp ý kỹ thuật rõ ràng, mang tính xây dựng."
+    },
+    {
+      "skill_id": "graphic-design",
+      "name": "Graphic design fundamentals",
+      "canonical_name": "Graphic design fundamentals",
+      "name_vi": "Nguyên tắc thiết kế đồ họa",
+      "name_en": "Graphic design fundamentals",
+      "aliases": [
+        "Color",
+        "Thiết kế đồ họa"
+      ],
+      "synonyms": [
+        "Nguyên tắc thiết kế đồ họa",
+        "Visual communication design"
+      ],
+      "tracks": [
+        "design-ux"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Áp dụng màu sắc, bố cục và nguyên tắc thị giác để tạo thiết kế đồ họa dễ hiểu."
+    },
+    {
+      "skill_id": "content-writing",
+      "name": "Digital content writing",
+      "canonical_name": "Digital content writing",
+      "name_vi": "Viết nội dung số",
+      "name_en": "Digital content writing",
+      "aliases": [
+        "Content",
+        "Content writing"
+      ],
+      "synonyms": [
+        "Viết nội dung số",
+        "Digital copywriting"
+      ],
+      "tracks": [
+        "digital-marketing"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Lập dàn ý và viết nội dung hữu ích, rõ ràng, phù hợp với mục tiêu và người đọc."
+    },
+    {
+      "skill_id": "customer-journey-mapping",
+      "name": "Customer journey mapping",
+      "canonical_name": "Customer journey mapping",
+      "name_vi": "Lập bản đồ hành trình khách hàng",
+      "name_en": "Customer journey mapping",
+      "aliases": [
+        "Customer journey"
+      ],
+      "synonyms": [
+        "Lập bản đồ hành trình khách hàng",
+        "Customer experience mapping"
+      ],
+      "tracks": [
+        "digital-marketing",
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Mô tả các giai đoạn khách hàng trải qua và xác định nhu cầu tại từng điểm chạm."
+    },
+    {
+      "skill_id": "digital-marketing",
+      "name": "Digital marketing",
+      "canonical_name": "Digital marketing",
+      "name_vi": "Tiếp thị số",
+      "name_en": "Digital marketing",
+      "aliases": [
+        "Digital Marketing"
+      ],
+      "synonyms": [
+        "Tiếp thị số",
+        "Online marketing"
+      ],
+      "tracks": [
+        "digital-marketing",
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Lựa chọn kênh số, xác định đối tượng và đánh giá hiệu quả của hoạt động tiếp thị."
+    },
+    {
+      "skill_id": "information-verification",
+      "name": "Information verification",
+      "canonical_name": "Information verification",
+      "name_vi": "Kiểm chứng thông tin",
+      "name_en": "Information verification",
+      "aliases": [
+        "Fact checking",
+        "Kiểm chứng thông tin"
+      ],
+      "synonyms": [
+        "Kiểm chứng thông tin",
+        "Source evaluation"
+      ],
+      "tracks": [
+        "ai-literacy",
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Đánh giá nguồn, đối chiếu bằng chứng và kiểm tra độ chính xác trước khi sử dụng thông tin."
+    },
+    {
+      "skill_id": "frontend-development",
+      "name": "Frontend development",
+      "canonical_name": "Frontend development",
+      "name_vi": "Phát triển giao diện web",
+      "name_en": "Frontend development",
+      "aliases": [
+        "Frontend"
+      ],
+      "synonyms": [
+        "Phát triển giao diện web",
+        "Front-end development"
+      ],
+      "tracks": [
+        "frontend-developer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Xây dựng phần giao diện người dùng của ứng dụng web bằng HTML, CSS và JavaScript."
+    },
+    {
+      "skill_id": "communication-skills",
+      "name": "Communication skills",
+      "canonical_name": "Communication skills",
+      "name_vi": "Kỹ năng giao tiếp",
+      "name_en": "Communication skills",
+      "aliases": [
+        "Giao tiếp"
+      ],
+      "synonyms": [
+        "Kỹ năng giao tiếp",
+        "Interpersonal communication"
+      ],
+      "tracks": [
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Truyền đạt ý tưởng rõ ràng, lắng nghe chủ động và điều chỉnh cách giao tiếp theo ngữ cảnh."
+    },
+    {
+      "skill_id": "japanese-writing-systems",
+      "name": "Japanese writing systems",
+      "canonical_name": "Japanese writing systems",
+      "name_vi": "Hệ chữ tiếng Nhật",
+      "name_en": "Japanese writing systems",
+      "aliases": [
+        "Hiragana"
+      ],
+      "synonyms": [
+        "Hệ chữ tiếng Nhật",
+        "Japanese kana basics"
+      ],
+      "tracks": [
+        "languages"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Nhận diện và đọc các ký tự Hiragana cơ bản trong tiếng Nhật."
+    },
+    {
+      "skill_id": "seo-keyword-research",
+      "name": "SEO keyword research",
+      "canonical_name": "SEO keyword research",
+      "name_vi": "Nghiên cứu từ khóa SEO",
+      "name_en": "SEO keyword research",
+      "aliases": [
+        "Keyword research"
+      ],
+      "synonyms": [
+        "Nghiên cứu từ khóa SEO",
+        "Search keyword analysis"
+      ],
+      "tracks": [
+        "digital-marketing"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Tìm và nhóm từ khóa dựa trên chủ đề, nhu cầu tìm kiếm và mức độ phù hợp với nội dung."
+    },
+    {
+      "skill_id": "customer-understanding",
+      "name": "Customer understanding",
+      "canonical_name": "Customer understanding",
+      "name_vi": "Tìm hiểu khách hàng",
+      "name_en": "Customer understanding",
+      "aliases": [
+        "Khách hàng"
+      ],
+      "synonyms": [
+        "Tìm hiểu khách hàng",
+        "Customer needs"
+      ],
+      "tracks": [
+        "business",
+        "digital-marketing"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Xác định nhóm khách hàng, bối cảnh sử dụng và vấn đề họ cần giải quyết."
+    },
+    {
+      "skill_id": "business-fundamentals",
+      "name": "Business fundamentals",
+      "canonical_name": "Business fundamentals",
+      "name_vi": "Kiến thức kinh doanh cơ bản",
+      "name_en": "Business fundamentals",
+      "aliases": [
+        "Kinh doanh"
+      ],
+      "synonyms": [
+        "Kiến thức kinh doanh cơ bản",
+        "Business basics"
+      ],
+      "tracks": [
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Hiểu các hoạt động cốt lõi, nguồn lực và mục tiêu trong một mô hình kinh doanh."
+    },
+    {
+      "skill_id": "planning-prioritization",
+      "name": "Planning and prioritization",
+      "canonical_name": "Planning and prioritization",
+      "name_vi": "Lập kế hoạch và sắp xếp ưu tiên",
+      "name_en": "Planning and prioritization",
+      "aliases": [
+        "Kế hoạch",
+        "Lập kế hoạch"
+      ],
+      "synonyms": [
+        "Lập kế hoạch và sắp xếp ưu tiên",
+        "Task planning"
+      ],
+      "tracks": [
+        "learning-skills",
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Chuyển mục tiêu thành các bước có thời hạn và sắp xếp việc cần làm theo mức độ ưu tiên."
+    },
+    {
+      "skill_id": "teamwork",
+      "name": "Teamwork",
+      "canonical_name": "Teamwork",
+      "name_vi": "Làm việc nhóm",
+      "name_en": "Teamwork",
+      "aliases": [
+        "Làm việc nhóm",
+        "Teamwork"
+      ],
+      "synonyms": [
+        "Làm việc nhóm",
+        "Team collaboration"
+      ],
+      "tracks": [
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phối hợp trách nhiệm, chia sẻ thông tin và cùng giải quyết vấn đề trong nhóm."
+    },
+    {
+      "skill_id": "active-listening",
+      "name": "Active listening",
+      "canonical_name": "Active listening",
+      "name_vi": "Lắng nghe chủ động",
+      "name_en": "Active listening",
+      "aliases": [
+        "Lắng nghe"
+      ],
+      "synonyms": [
+        "Lắng nghe chủ động",
+        "Attentive listening"
+      ],
+      "tracks": [
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Tập trung vào người nói, làm rõ ý và phản hồi để bảo đảm hai bên hiểu đúng."
+    },
+    {
+      "skill_id": "business-model-design",
+      "name": "Business model design",
+      "canonical_name": "Business model design",
+      "name_vi": "Thiết kế mô hình kinh doanh",
+      "name_en": "Business model design",
+      "aliases": [
+        "Mô hình kinh doanh"
+      ],
+      "synonyms": [
+        "Thiết kế mô hình kinh doanh",
+        "Business model planning"
+      ],
+      "tracks": [
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Mô tả khách hàng, giá trị cung cấp, kênh tiếp cận, nguồn thu và chi phí của một ý tưởng kinh doanh."
+    },
+    {
+      "skill_id": "customer-user-research",
+      "name": "Customer and user research",
+      "canonical_name": "Customer and user research",
+      "name_vi": "Nghiên cứu khách hàng và người dùng",
+      "name_en": "Customer and user research",
+      "aliases": [
+        "Nghiên cứu khách hàng",
+        "User research"
+      ],
+      "synonyms": [
+        "Nghiên cứu khách hàng và người dùng",
+        "User discovery"
+      ],
+      "tracks": [
+        "business",
+        "design-ux"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Thu thập bằng chứng từ người dùng qua phỏng vấn và quan sát để hiểu nhu cầu thực tế."
+    },
+    {
+      "skill_id": "budgeting",
+      "name": "Budgeting",
+      "canonical_name": "Budgeting",
+      "name_vi": "Lập ngân sách",
+      "name_en": "Budgeting",
+      "aliases": [
+        "Ngân sách"
+      ],
+      "synonyms": [
+        "Lập ngân sách",
+        "Budget planning"
+      ],
+      "tracks": [
+        "personal-finance",
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Ước tính thu chi, phân bổ ngân sách và theo dõi chênh lệch so với kế hoạch."
+    },
+    {
+      "skill_id": "pronunciation",
+      "name": "Pronunciation",
+      "canonical_name": "Pronunciation",
+      "name_vi": "Phát âm",
+      "name_en": "Pronunciation",
+      "aliases": [
+        "Phát âm"
+      ],
+      "synonyms": [
+        "Phát âm",
+        "Speech sound production"
+      ],
+      "tracks": [
+        "languages"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Luyện phát âm âm tiết và từ vựng để lời nói dễ nghe và dễ hiểu."
+    },
+    {
+      "skill_id": "needs-analysis",
+      "name": "Needs analysis",
+      "canonical_name": "Needs analysis",
+      "name_vi": "Phân tích nhu cầu",
+      "name_en": "Needs analysis",
+      "aliases": [
+        "Phân tích nhu cầu"
+      ],
+      "synonyms": [
+        "Phân tích nhu cầu",
+        "Needs assessment"
+      ],
+      "tracks": [
+        "business",
+        "digital-marketing"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phân tích vấn đề, mục tiêu và điều kiện để xác định nhu cầu ưu tiên."
+    },
+    {
+      "skill_id": "feedback-skills",
+      "name": "Constructive feedback",
+      "canonical_name": "Constructive feedback",
+      "name_vi": "Phản hồi mang tính xây dựng",
+      "name_en": "Constructive feedback",
+      "aliases": [
+        "Phản hồi"
+      ],
+      "synonyms": [
+        "Phản hồi mang tính xây dựng",
+        "Giving and receiving feedback"
+      ],
+      "tracks": [
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Đưa và tiếp nhận phản hồi cụ thể, tôn trọng và hướng đến cải thiện."
+    },
+    {
+      "skill_id": "interviewing",
+      "name": "Interviewing skills",
+      "canonical_name": "Interviewing skills",
+      "name_vi": "Kỹ năng phỏng vấn",
+      "name_en": "Interviewing skills",
+      "aliases": [
+        "Phỏng vấn"
+      ],
+      "synonyms": [
+        "Kỹ năng phỏng vấn",
+        "Interview techniques"
+      ],
+      "tracks": [
+        "business",
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Chuẩn bị câu hỏi, điều phối cuộc phỏng vấn và ghi nhận câu trả lời có hệ thống."
+    },
+    {
+      "skill_id": "cash-flow-management",
+      "name": "Cash flow management",
+      "canonical_name": "Cash flow management",
+      "name_vi": "Quản lý dòng tiền",
+      "name_en": "Cash flow management",
+      "aliases": [
+        "Quản lý dòng tiền"
+      ],
+      "synonyms": [
+        "Quản lý dòng tiền",
+        "Cash flow planning"
+      ],
+      "tracks": [
+        "personal-finance",
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Theo dõi thời điểm tiền vào và ra để duy trì khả năng thanh toán và lập kế hoạch."
+    },
+    {
+      "skill_id": "time-management",
+      "name": "Time management",
+      "canonical_name": "Time management",
+      "name_vi": "Quản lý thời gian",
+      "name_en": "Time management",
+      "aliases": [
+        "Quản lý thời gian"
+      ],
+      "synonyms": [
+        "Quản lý thời gian",
+        "Time planning"
+      ],
+      "tracks": [
+        "learning-skills"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Ước lượng thời gian, lập lịch và điều chỉnh tiến độ để hoàn thành công việc đúng hạn."
+    },
+    {
+      "skill_id": "risk-management",
+      "name": "Risk management",
+      "canonical_name": "Risk management",
+      "name_vi": "Quản trị rủi ro",
+      "name_en": "Risk management",
+      "aliases": [
+        "Quản trị rủi ro"
+      ],
+      "synonyms": [
+        "Quản trị rủi ro",
+        "Risk assessment"
+      ],
+      "tracks": [
+        "personal-finance",
+        "business"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Nhận diện rủi ro, đánh giá khả năng xảy ra và chuẩn bị phương án giảm thiểu."
+    },
+    {
+      "skill_id": "search-engine-optimization",
+      "name": "Search engine optimization",
+      "canonical_name": "Search engine optimization",
+      "name_vi": "Tối ưu hóa công cụ tìm kiếm",
+      "name_en": "Search engine optimization",
+      "aliases": [
+        "SEO"
+      ],
+      "synonyms": [
+        "Tối ưu hóa công cụ tìm kiếm",
+        "SEO"
+      ],
+      "tracks": [
+        "digital-marketing"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Cải thiện cấu trúc và nội dung website để phù hợp với nhu cầu tìm kiếm tự nhiên."
+    },
+    {
+      "skill_id": "search-intent-analysis",
+      "name": "Search intent analysis",
+      "canonical_name": "Search intent analysis",
+      "name_vi": "Phân tích ý định tìm kiếm",
+      "name_en": "Search intent analysis",
+      "aliases": [
+        "Search intent"
+      ],
+      "synonyms": [
+        "Phân tích ý định tìm kiếm",
+        "Search intent classification"
+      ],
+      "tracks": [
+        "digital-marketing"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phân loại mục tiêu của truy vấn tìm kiếm để tạo nội dung trả lời đúng nhu cầu."
+    },
+    {
+      "skill_id": "presentation-skills",
+      "name": "Presentation skills",
+      "canonical_name": "Presentation skills",
+      "name_vi": "Kỹ năng thuyết trình",
+      "name_en": "Presentation skills",
+      "aliases": [
+        "Thuyết trình"
+      ],
+      "synonyms": [
+        "Kỹ năng thuyết trình",
+        "Public speaking"
+      ],
+      "tracks": [
+        "professional-communication"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Tổ chức nội dung, trình bày mạch lạc và điều chỉnh cách truyền đạt cho người nghe."
+    },
+    {
+      "skill_id": "habit-building",
+      "name": "Habit building",
+      "canonical_name": "Habit building",
+      "name_vi": "Xây dựng thói quen",
+      "name_en": "Habit building",
+      "aliases": [
+        "Thói quen"
+      ],
+      "synonyms": [
+        "Xây dựng thói quen",
+        "Habit formation"
+      ],
+      "tracks": [
+        "learning-skills"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Thiết lập hành vi nhỏ, lặp lại đều đặn và theo dõi tiến độ để duy trì thói quen."
+    },
+    {
+      "skill_id": "english-language-learning",
+      "name": "English language learning",
+      "canonical_name": "English language learning",
+      "name_vi": "Học tiếng Anh",
+      "name_en": "English language learning",
+      "aliases": [
+        "Tiếng Anh"
+      ],
+      "synonyms": [
+        "Học tiếng Anh",
+        "English language"
+      ],
+      "tracks": [
+        "languages"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phát triển từ vựng, ngữ pháp và khả năng sử dụng tiếng Anh trong ngữ cảnh học tập."
+    },
+    {
+      "skill_id": "japanese-language-learning",
+      "name": "Japanese language learning",
+      "canonical_name": "Japanese language learning",
+      "name_vi": "Học tiếng Nhật",
+      "name_en": "Japanese language learning",
+      "aliases": [
+        "Tiếng Nhật"
+      ],
+      "synonyms": [
+        "Học tiếng Nhật",
+        "Japanese language"
+      ],
+      "tracks": [
+        "languages"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phát triển từ vựng và cấu trúc tiếng Nhật ở trình độ nhập môn."
+    },
+    {
+      "skill_id": "savings",
+      "name": "Saving and savings planning",
+      "canonical_name": "Saving and savings planning",
+      "name_vi": "Tiết kiệm và lập kế hoạch tiết kiệm",
+      "name_en": "Saving and savings planning",
+      "aliases": [
+        "Tiết kiệm"
+      ],
+      "synonyms": [
+        "Tiết kiệm và lập kế hoạch tiết kiệm",
+        "Savings planning"
+      ],
+      "tracks": [
+        "personal-finance"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Đặt mục tiêu tiết kiệm, xác định khoản đóng góp định kỳ và theo dõi tiến độ."
+    },
+    {
+      "skill_id": "typography",
+      "name": "Typography",
+      "canonical_name": "Typography",
+      "name_vi": "Nghệ thuật chữ và kiểu chữ",
+      "name_en": "Typography",
+      "aliases": [
+        "Typography"
+      ],
+      "synonyms": [
+        "Nghệ thuật chữ và kiểu chữ",
+        "Type and layout design"
+      ],
+      "tracks": [
+        "design-ux"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Lựa chọn và sắp xếp kiểu chữ để tăng khả năng đọc và thể hiện đúng thứ bậc thông tin."
+    },
+    {
+      "skill_id": "personal-finance",
+      "name": "Personal finance",
+      "canonical_name": "Personal finance",
+      "name_vi": "Tài chính cá nhân",
+      "name_en": "Personal finance",
+      "aliases": [
+        "Tài chính cá nhân",
+        "Tài chính"
+      ],
+      "synonyms": [
+        "Tài chính cá nhân",
+        "Personal money management"
+      ],
+      "tracks": [
+        "personal-finance"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Quản lý thu nhập, chi tiêu, tiết kiệm và các mục tiêu tài chính cá nhân."
+    },
+    {
+      "skill_id": "focus-management",
+      "name": "Focus management",
+      "canonical_name": "Focus management",
+      "name_vi": "Quản lý sự tập trung",
+      "name_en": "Focus management",
+      "aliases": [
+        "Tập trung"
+      ],
+      "synonyms": [
+        "Quản lý sự tập trung",
+        "Attention management"
+      ],
+      "tracks": [
+        "learning-skills"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Giảm xao nhãng và chia công việc thành khoảng tập trung phù hợp."
+    },
+    {
+      "skill_id": "vocabulary",
+      "name": "Vocabulary development",
+      "canonical_name": "Vocabulary development",
+      "name_vi": "Phát triển vốn từ vựng",
+      "name_en": "Vocabulary development",
+      "aliases": [
+        "Từ vựng"
+      ],
+      "synonyms": [
+        "Phát triển vốn từ vựng",
+        "Vocabulary learning"
+      ],
+      "tracks": [
+        "languages"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Học, ghi nhớ và vận dụng từ vựng mới trong ngữ cảnh."
+    },
+    {
+      "skill_id": "user-experience-design",
+      "name": "User experience design",
+      "canonical_name": "User experience design",
+      "name_vi": "Thiết kế trải nghiệm người dùng",
+      "name_en": "User experience design",
+      "aliases": [
+        "UI/UX"
+      ],
+      "synonyms": [
+        "Thiết kế trải nghiệm người dùng",
+        "UX design"
+      ],
+      "tracks": [
+        "design-ux",
+        "frontend-developer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Thiết kế luồng và giao diện dựa trên nhu cầu, khả năng và bối cảnh của người dùng."
+    },
+    {
+      "skill_id": "web-development",
+      "name": "Web development",
+      "canonical_name": "Web development",
+      "name_vi": "Phát triển web",
+      "name_en": "Web development",
+      "aliases": [
+        "Web"
+      ],
+      "synonyms": [
+        "Phát triển web",
+        "Website development"
+      ],
+      "tracks": [
+        "frontend-developer"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Kết hợp các công nghệ web để xây dựng và vận hành website."
+    },
+    {
+      "skill_id": "wireframing",
+      "name": "Wireframing",
+      "canonical_name": "Wireframing",
+      "name_vi": "Phác thảo khung giao diện",
+      "name_en": "Wireframing",
+      "aliases": [
+        "Wireframe"
+      ],
+      "synonyms": [
+        "Phác thảo khung giao diện",
+        "Interface wireframes"
+      ],
+      "tracks": [
+        "design-ux"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phác thảo bố cục và thành phần giao diện trước khi hoàn thiện thiết kế trực quan."
+    },
+    {
+      "skill_id": "portfolio-diversification",
+      "name": "Portfolio diversification",
+      "canonical_name": "Portfolio diversification",
+      "name_vi": "Đa dạng hóa danh mục đầu tư",
+      "name_en": "Portfolio diversification",
+      "aliases": [
+        "Đa dạng hóa"
+      ],
+      "synonyms": [
+        "Đa dạng hóa danh mục đầu tư",
+        "Investment diversification"
+      ],
+      "tracks": [
+        "personal-finance"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Phân bổ khoản đầu tư giữa nhiều loại tài sản để quản lý rủi ro tập trung."
+    },
+    {
+      "skill_id": "investment-fundamentals",
+      "name": "Investment fundamentals",
+      "canonical_name": "Investment fundamentals",
+      "name_vi": "Kiến thức đầu tư cơ bản",
+      "name_en": "Investment fundamentals",
+      "aliases": [
+        "Đầu tư cơ bản"
+      ],
+      "synonyms": [
+        "Kiến thức đầu tư cơ bản",
+        "Investment basics"
+      ],
+      "tracks": [
+        "personal-finance"
+      ],
+      "level_hint": "BEGINNER",
+      "description": "Hiểu các khái niệm đầu tư, lợi nhuận kỳ vọng, rủi ro và thời hạn đầu tư."
     }
   ]
 }

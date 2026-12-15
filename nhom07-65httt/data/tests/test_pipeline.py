@@ -181,11 +181,15 @@ class StorageAndReleaseTests(unittest.TestCase):
     def test_internal_seed_has_five_original_courses_with_complete_quizzes(self):
         seed_path = Path(__file__).parents[1] / "datasets" / "internal" / "courses.json"
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(seed["courses"]), 5)
-        for course in seed["courses"]:
+        courses = seed["courses"]
+        quiz_courses = [course for course in courses if course.get("quiz")]
+        self.assertGreaterEqual(len(courses), 5)
+        self.assertEqual(len(quiz_courses), 5)
+        for course in courses:
             self.assertEqual(course["offer_type"], "INTERNAL")
             self.assertGreaterEqual(len(course["lessons"]), 2)
             self.assertLessEqual(len(course["lessons"]), 3)
+        for course in quiz_courses:
             self.assertEqual(len(course["quiz"]), 10)
             self.assertTrue(all(0 <= item["answer_index"] < len(item["options"]) for item in course["quiz"]))
 

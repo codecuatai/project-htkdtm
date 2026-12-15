@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Modal } from '../../components/ui/Modal'
+import { Avatar } from '../../components/ui/Avatar'
 import { useLecturerCourses } from '../../hooks/useLecturerCourses'
 import { coursesApi, type Enrollment } from '../../services/api'
 import { formatCurrency } from '../../utils/formatCurrency'
@@ -247,13 +248,12 @@ export function LecturerStudents() {
                       <tr key={enrollment.id} className="hover:bg-muted/10 transition">
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold">
-                              {enrollment.student_avatar_url ? (
-                                <img src={enrollment.student_avatar_url} alt="" className="h-full w-full rounded-full object-cover" />
-                              ) : (
-                                studentInitials
-                              )}
-                            </div>
+                            <Avatar
+                              src={enrollment.student_avatar_url ?? undefined}
+                              fallback={studentInitials}
+                              size="sm"
+                              className="h-9 w-9 border border-border text-xs"
+                            />
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-foreground truncate">{enrollment.student_name || 'Học viên ẩn danh'}</p>
                               <p className="text-xs text-muted-foreground truncate">{enrollment.student_email || 'Chưa có email'}</p>

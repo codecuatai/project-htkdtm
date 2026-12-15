@@ -100,7 +100,7 @@ export function QuizGenerator() {
       if (!jobId) return { status: 'pending' }
       try {
         const res = await studyApi.getQuizJob(jobId)
-        const data = res.data as { status: string; quiz_set_id?: string; questions?: Array<{ id: string; question: string; options: string[]; correct_answer: string; explanation?: string }> }
+        const data = res.data as { status: string; error?: string; quiz_set_id?: string; questions?: Array<{ id: string; question: string; options: string[]; correct_answer: string; explanation?: string }> }
         if (data.status === 'ready' && data.questions) {
           if (data.quiz_set_id) setQuizSetId(data.quiz_set_id)
           // Backend chuẩn enterprise trả correct_answer là "A"/"B"/"C"/"D".
@@ -108,10 +108,18 @@ export function QuizGenerator() {
           return { status: 'ready', data: mapped }
         }
         if (data.status === 'failed') {
-          return { status: 'failed', error: 'Mô hình AI không thể phân tích tài liệu này.' }
+          return { status: 'failed', error: data.error || 'Không thể tạo đề. Kiểm tra cấu hình Gemini API rồi thử lại.' }
         }
         return { status: 'processing' }
-      } catch {
+      } catch (caught) {
+        const response = (caught as { response?: { status?: number; data?: { detail?: unknown } } })?.response
+        if (response?.status) {
+          const detail = response.data?.detail
+          return {
+            status: 'failed',
+            error: typeof detail === 'string' ? detail : 'Không thể kiểm tra trạng thái tạo đề. Hãy thử lại.',
+          }
+        }
         return { status: 'processing' }
       }
     },
@@ -123,9 +131,6 @@ export function QuizGenerator() {
       setSubmitted(false)
       toast({ type: 'success', title: 'Đã tạo đề trắc nghiệm', message: `Sẵn sàng với ${qs.length} câu hỏi` })
       void loadHistory()
-    },
-    onError: () => {
-      toast({ type: 'error', title: 'Không thể tạo đề trắc nghiệm' })
     },
     errorTitle: 'Không thể tạo đề trắc nghiệm',
     timeoutTitle: 'Quá thời gian tạo đề trắc nghiệm'

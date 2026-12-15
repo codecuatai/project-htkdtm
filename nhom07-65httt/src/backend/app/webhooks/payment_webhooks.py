@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import RedisCache
 from app.dependencies.db import get_db
 from app.repositories.course_repo import CourseRepository
 from app.repositories.enrollment_repo import EnrollmentRepository
@@ -43,6 +44,8 @@ async def vnpay_return(
         logger.warning("VNPay callback order/amount mismatch for txn %s", transaction_id)
         raise HTTPException(status_code=400, detail="Payment order mismatch")
     enrollment, _ = await enrollment_service.confirm_payment(transaction_id, payment_status)
+    await RedisCache().delete(f"cache:enrollments:{payment.student_id}")
+    await RedisCache().delete_pattern("cache:courses:*")
 
     if not enrollment:
         logger.error(f"VNPay: enrollment not found for txn {transaction_id}")
@@ -103,6 +106,8 @@ async def _handle_vnpay_ipn(
     enrollment_service = EnrollmentService(enrollment_repo, payment_repo, course_repo)
     payment_status = "completed" if result["is_success"] else "failed"
     await enrollment_service.confirm_payment(transaction_id, payment_status)
+    await RedisCache().delete(f"cache:enrollments:{payment.student_id}")
+    await RedisCache().delete_pattern("cache:courses:*")
 
     return {"RspCode": "00", "Message": "Confirm success"}
 

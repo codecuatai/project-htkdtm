@@ -4,6 +4,8 @@ export interface AuthUser {
   full_name: string | null
   avatar_url: string | null
   role: string
+  oauth_provider?: string | null
+  has_password?: boolean
   created_at: string | null
   quota?: {
     storage_limit_mb: number
@@ -92,6 +94,7 @@ export interface SocialChatRoom {
   member_count: number
   last_message: string | null
   updated_at: string
+  can_manage: boolean
 }
 
 export interface SocialChatMessage {

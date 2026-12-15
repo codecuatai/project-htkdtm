@@ -16,6 +16,7 @@ interface UserItem {
   id: string
   email: string
   full_name: string | null
+  avatar_url?: string | null
   role: string
   is_active: boolean
   created_at: string | null
@@ -185,7 +186,7 @@ export function AdminUsers() {
                   <tr key={u.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition">
                     <td className="py-3 px-5">
                       <div className="flex items-center gap-2.5">
-                        <Avatar fallback={(u.full_name || u.email).split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()} size="sm" />
+                        <Avatar src={u.avatar_url ?? undefined} fallback={(u.full_name || u.email).split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()} size="sm" />
                         <div className="min-w-0">
                           <p className="font-medium text-foreground truncate">{u.full_name || 'Chưa cung cấp tên'}</p>
                           <p className="text-xs text-muted-foreground truncate">{u.email}</p>

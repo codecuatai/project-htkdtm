@@ -49,18 +49,28 @@ interface ApprovalState {
   submitted_at?: string
 }
 
-function readApprovalState(courseId: string, courseStatus: string): ApprovalState {
-  if (courseStatus === 'published') return { status: 'published' }
+function readApprovalState(course: Course): ApprovalState {
+  if (course.approval_status === 'approved' && course.status === 'published') {
+    return { status: 'published' }
+  }
+  if (course.approval_status === 'pending_review' || course.status === 'pending_review') {
+    return { status: 'pending_review' }
+  }
+  if (course.approval_status === 'rejected' || course.status === 'rejected') {
+    return { status: 'rejected' }
+  }
+  if (course.approval_status === 'draft') return { status: 'draft' }
+
   if (typeof window !== 'undefined') {
     try {
-      const raw = localStorage.getItem(`smartedu_course_approval_${courseId}`)
+      const raw = localStorage.getItem(`smartedu_course_approval_${course.id}`)
       if (raw) return JSON.parse(raw) as ApprovalState
     } catch {
       // ignore invalid JSON
     }
   }
-  if (courseStatus === 'pending_review' || courseStatus === 'rejected') {
-    return { status: courseStatus }
+  if (course.status === 'published') {
+    return { status: 'published' }
   }
   return { status: 'draft' }
 }
@@ -90,7 +100,7 @@ export function LecturerCourseDetail() {
           setCourse(courseRes.data)
           setSmartMeta(readCourseSmartEduMeta(id))
           const rawCourse = courseRes.data as Course & { rejection_reason?: string }
-          const localApproval = readApprovalState(id, courseRes.data.status)
+          const localApproval = readApprovalState(courseRes.data)
           if (rawCourse.rejection_reason) {
             setApproval({ status: 'rejected', rejection_reason: rawCourse.rejection_reason })
           } else {
@@ -152,7 +162,7 @@ export function LecturerCourseDetail() {
   }
 
   const getStatusBadge = () => {
-    if (approval.status === 'published' || course.status === 'published') {
+    if (approval.status === 'published' && course.approval_status === 'approved' && course.status === 'published') {
       return <Badge variant="success" label="Đã duyệt mở bán" />
     }
     if (approval.status === 'pending_review') {
@@ -160,6 +170,9 @@ export function LecturerCourseDetail() {
     }
     if (approval.status === 'rejected') {
       return <Badge variant="error" label="Bị từ chối duyệt" />
+    }
+    if (course.status === 'published' && approval.status === 'draft') {
+      return <Badge variant="warning" label="Cần gửi duyệt" />
     }
     if (course.status === 'archived') {
       return <Badge variant="default" label="Đã lưu trữ" />

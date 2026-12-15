@@ -48,7 +48,7 @@ export function LecturerSidebar() {
     <div className="flex h-full flex-col gap-4 font-body">
       {/* Profile Card */}
       <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/25 p-3">
-        <Avatar fallback={user.initials} size="md" status="online" />
+        <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="md" status="online" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-foreground truncate">{user.name}</p>
           <p className="text-xs text-muted-foreground font-medium">

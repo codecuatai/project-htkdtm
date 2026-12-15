@@ -20,6 +20,7 @@ from app.schemas.auth import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     TokenResponse,
     UpdateProfileRequest,
 )
@@ -94,6 +95,7 @@ __all__ = [
     "RefreshRequest",
     "RegisterRequest",
     "ResetPasswordRequest",
+    "SetPasswordRequest",
     "TokenResponse",
     "UpdateProfileRequest",
     # Documents

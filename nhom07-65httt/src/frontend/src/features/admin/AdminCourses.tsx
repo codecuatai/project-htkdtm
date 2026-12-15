@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
+import { Avatar } from '../../components/ui/Avatar'
 import { useToast } from '../../components/ui/useToast'
 
 interface AdminCourse {
@@ -20,6 +21,7 @@ interface AdminCourse {
   thumbnail_url: string | null
   price_vnd: number
   status: string
+  approval_status: 'draft' | 'pending_review' | 'approved' | 'rejected'
   level: string
   language: string
   created_at: string | null
@@ -29,11 +31,21 @@ interface AdminCourse {
   enrollment_count: number
 }
 
-const STATUS_COLORS: Record<string, 'success' | 'warning' | 'default' | 'primary' | 'info'> = {
-  published: 'success',
-  draft: 'warning',
-  archived: 'default',
-  rejected: 'info',
+function getCourseApprovalBadge(course: AdminCourse) {
+  if (course.status === 'archived') return { variant: 'default' as const, label: 'Đã lưu trữ' }
+  if (course.approval_status === 'rejected' || course.status === 'rejected') {
+    return { variant: 'error' as const, label: 'Bị từ chối duyệt' }
+  }
+  if (course.approval_status === 'approved' && course.status === 'published') {
+    return { variant: 'success' as const, label: 'Đã duyệt mở bán' }
+  }
+  if (course.approval_status === 'pending_review') {
+    return { variant: 'primary' as const, label: 'Chờ Admin duyệt' }
+  }
+  if (course.status === 'published') {
+    return { variant: 'warning' as const, label: 'Chưa gửi duyệt' }
+  }
+  return { variant: 'warning' as const, label: 'Bản nháp' }
 }
 
 export function AdminCourses() {
@@ -160,7 +172,8 @@ export function AdminCourses() {
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="published">Đã xuất bản</option>
+            <option value="published">Đã duyệt mở bán</option>
+            <option value="pending_review">Chờ Admin duyệt</option>
             <option value="draft">Bản nháp</option>
             <option value="archived">Đã lưu trữ</option>
           </select>
@@ -216,10 +229,7 @@ export function AdminCourses() {
                     <td className="py-3 px-5 text-muted-foreground text-xs">{c.lecturer_name || '—'}</td>
                     <td className="py-3 px-5 text-muted-foreground text-xs">{c.category_name || '—'}</td>
                     <td className="py-3 px-5">
-                      <Badge
-                        variant={STATUS_COLORS[c.status] || 'default'}
-                        label={c.status === 'published' ? 'Đã xuất bản' : c.status === 'draft' ? 'Bản nháp' : c.status === 'archived' ? 'Đã lưu trữ' : c.status}
-                      />
+                      <Badge {...getCourseApprovalBadge(c)} />
                     </td>
                     <td className="py-3 px-5 text-sm tabular-nums">
                       {c.price_vnd === 0 ? <span className="text-success">Miễn phí</span> : `${c.price_vnd.toLocaleString()} VND`}
@@ -275,6 +285,9 @@ export function AdminCourses() {
             <p className="text-sm text-muted-foreground">
               Thay đổi trạng thái hiển thị của khóa học <span className="font-semibold text-foreground">"{editingCourse.title}"</span>.
             </p>
+            <p className="text-xs text-muted-foreground">
+              Lưu trạng thái “Đã xuất bản” bằng tài khoản quản trị viên sẽ duyệt và mở bán khóa học cho học viên.
+            </p>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-muted-foreground">Trạng thái khóa học</label>
               <select
@@ -322,10 +335,7 @@ export function AdminCourses() {
             {/* Course Header Banner */}
             <div className="relative h-40 rounded-xl overflow-hidden bg-gradient-to-r from-primary/30 to-secondary/30 flex items-center justify-between px-6 border border-border">
               <div className="space-y-2 z-10 max-w-[70%]">
-                <Badge
-                  variant={STATUS_COLORS[selectedCourseDetail.status] || 'default'}
-                  label={selectedCourseDetail.status === 'published' ? 'Đã xuất bản' : selectedCourseDetail.status === 'draft' ? 'Bản nháp' : 'Đã lưu trữ'}
-                />
+                <Badge {...getCourseApprovalBadge(selectedCourseDetail)} />
                 <h3 className="text-xl font-bold text-foreground line-clamp-1">{selectedCourseDetail.title}</h3>
                 <p className="text-xs text-muted-foreground line-clamp-2">{selectedCourseDetail.description || 'Chưa có mô tả cho khóa học này.'}</p>
               </div>
@@ -432,13 +442,12 @@ export function AdminCourses() {
                           <tr key={enrollment.id} className="hover:bg-muted/10 transition">
                             <td className="py-2 px-3">
                               <div className="flex items-center gap-2.5">
-                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-bold overflow-hidden border border-border">
-                                  {enrollment.student_avatar_url ? (
-                                    <img src={enrollment.student_avatar_url} alt="" className="h-full w-full object-cover" />
-                                  ) : (
-                                    studentInitials
-                                  )}
-                                </div>
+                                <Avatar
+                                  src={enrollment.student_avatar_url ?? undefined}
+                                  fallback={studentInitials}
+                                  size="xs"
+                                  className="border border-border"
+                                />
                                 <div className="min-w-0">
                                   <p className="font-semibold text-foreground truncate">{enrollment.student_name || 'Học viên'}</p>
                                   <p className="text-[9px] text-muted-foreground truncate">{enrollment.student_email || 'Chưa có email'}</p>

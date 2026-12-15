@@ -62,6 +62,7 @@ class AuthUserResponse(BaseModel):
     avatar_url: str | None = None
     role: str
     oauth_provider: str | None = None
+    has_password: bool = False
     created_at: datetime | None = None
     quota: QuotaResponse | None = None
 
@@ -91,5 +92,9 @@ class UpdateProfileRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class SetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 

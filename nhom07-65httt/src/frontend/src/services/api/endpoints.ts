@@ -278,6 +278,11 @@ export const enrollmentsApi = {
     api.post<PaymentIntentResponse>(`/courses/${courseId}/enroll/payment-intent`, {
       payment_method: paymentMethod,
     }),
+  confirmGatewayPayment: (courseId: string, data: {
+    transaction_id: string
+    payment_method: 'vnpay' | 'momo'
+    payment_data: Record<string, string>
+  }) => api.post<Enrollment>(`/courses/${courseId}/enroll/confirm`, data),
   cancel: (id: string) => api.delete(`/enrollments/${id}`),
   getProgress: (id: string) =>
     api.get<{
@@ -338,6 +343,8 @@ export const authApi = {
     api.post<{ message: string }>('/auth/reset-password', { token, password }),
   changePassword: (current_password: string, new_password: string) =>
     api.post<{ message: string }>('/auth/change-password', { current_password, new_password }),
+  setPassword: (new_password: string) =>
+    api.post<{ message: string }>('/auth/set-password', { new_password }),
   logout: () =>
     api.post<{ message: string }>('/auth/logout', {}),
 }
@@ -469,6 +476,11 @@ export const socialChatApi = {
     api.get<{ items: SocialChatRoom[]; total: number }>('/social-chat/rooms'),
   createRoom: (data: { name: string; description?: string; member_ids?: string[] }) =>
     api.post<SocialChatRoom>('/social-chat/rooms', data),
+  addMember: (roomId: string, email: string) =>
+    api.post<SocialChatRoom>(`/social-chat/rooms/${roomId}/members`, { email }),
+  renameRoom: (roomId: string, name: string) =>
+    api.patch<SocialChatRoom>(`/social-chat/rooms/${roomId}`, { name }),
+  deleteRoom: (roomId: string) => api.delete(`/social-chat/rooms/${roomId}`),
   directMessage: (otherUserId: string) =>
     api.post<SocialChatRoom>(`/social-chat/direct/${otherUserId}`),
   listMessages: (roomId: string, limit = 50, before?: string) =>

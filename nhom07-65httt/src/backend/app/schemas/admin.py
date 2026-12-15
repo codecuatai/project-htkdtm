@@ -21,6 +21,7 @@ class AdminUserResponse(BaseModel):
     id: UUID
     email: str
     full_name: str | None = None
+    avatar_url: str | None = None
     role: str
     is_active: bool
     created_at: datetime | None = None
@@ -44,6 +45,7 @@ class AdminCourseResponse(BaseModel):
     thumbnail_url: str | None
     price_vnd: int
     status: str
+    approval_status: str = "draft"
     level: str
     language: str
     created_at: datetime | None = None

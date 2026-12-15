@@ -10,7 +10,7 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react'
-import api, { coursesApi, type Course } from '../../services/api'
+import api from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -20,7 +20,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { Textarea } from '../../components/ui/Textarea'
 import { cn } from '../../utils/cn'
 
-type ApprovalStatus = 'pending_review' | 'published' | 'rejected'
+type ApprovalStatus = 'draft' | 'pending_review' | 'published' | 'rejected'
 
 interface ApprovalCourseItem {
   id: string
@@ -35,57 +35,7 @@ interface ApprovalCourseItem {
   submitted_at: string | null
 }
 
-function readLocalApproval(courseId: string): {
-  status?: ApprovalStatus
-  rejection_reason?: string
-  submitted_at?: string
-  reviewed_by?: string
-  reviewed_at?: string
-} | null {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(`smartedu_course_approval_${courseId}`)
-    if (!raw) return null
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
-}
-
-function mapCourseToApproval(course: Course): ApprovalCourseItem {
-  const local = readLocalApproval(course.id)
-  const raw = course as Course & {
-    reviewed_by?: string | null
-    reviewed_at?: string | null
-    rejection_reason?: string | null
-    submitted_at?: string | null
-  }
-
-  let status: ApprovalStatus = 'pending_review'
-  if (local?.status) {
-    status = local.status
-  } else if (course.status === 'published') {
-    status = 'published'
-  } else if (String(course.status) === 'rejected' || raw.rejection_reason) {
-    status = 'rejected'
-  }
-
-  return {
-    id: course.id,
-    title: course.title,
-    lecturer_name: course.lecturer?.full_name || 'Giảng viên SmartEdu',
-    price: course.price ?? 0,
-    level: course.level || 'beginner',
-    status,
-    reviewed_by: local?.reviewed_by || raw.reviewed_by || null,
-    reviewed_at: local?.reviewed_at || raw.reviewed_at || null,
-    rejection_reason: local?.rejection_reason || raw.rejection_reason || null,
-    submitted_at: local?.submitted_at || raw.submitted_at || course.created_at || null,
-  }
-}
-
 export function AdminCourseApprovals() {
-  const user = useAppStore((s) => s.auth.user)
   const toasts = useAppStore((s) => s.toasts)
   const [items, setItems] = useState<ApprovalCourseItem[]>([])
   const [filter, setFilter] = useState<'all' | ApprovalStatus>('pending_review')
@@ -96,8 +46,6 @@ export function AdminCourseApprovals() {
   const [rejectTarget, setRejectTarget] = useState<ApprovalCourseItem | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 
-  const reviewerName = user?.name || user?.email || 'Quản trị viên'
-
   const loadApprovals = useCallback(async () => {
     setLoading(true)
     try {
@@ -107,23 +55,18 @@ export function AdminCourseApprovals() {
         : Array.isArray(res.data)
           ? (res.data as ApprovalCourseItem[])
           : []
-      if (list.length > 0) {
-        setItems(list)
-        return
-      }
-      throw new Error('empty_approvals')
-    } catch {
-      try {
-        const res = await coursesApi.list({ page_size: 50 })
-        const mapped = (res.data.items || []).map(mapCourseToApproval)
-        setItems(mapped)
-      } catch {
-        setItems([])
-      }
+      setItems(list)
+    } catch (error) {
+      const apiError = error as { response?: { data?: { detail?: string } } }
+      setItems([])
+      toasts.add({
+        type: 'error',
+        title: apiError.response?.data?.detail || 'Không thể tải trạng thái duyệt từ máy chủ.',
+      })
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [toasts])
 
   useEffect(() => {
     loadApprovals()
@@ -137,6 +80,7 @@ export function AdminCourseApprovals() {
   const counts = useMemo(
     () => ({
       all: items.length,
+      draft: items.filter((i) => i.status === 'draft').length,
       pending_review: items.filter((i) => i.status === 'pending_review').length,
       published: items.filter((i) => i.status === 'published').length,
       rejected: items.filter((i) => i.status === 'rejected').length,
@@ -145,44 +89,26 @@ export function AdminCourseApprovals() {
   )
 
   const handleApprove = async (item: ApprovalCourseItem) => {
+    if (item.status !== 'pending_review') return
     setProcessingId(item.id)
-    const now = new Date().toISOString()
     try {
       await api.post(`/admin/courses/${item.id}/approve`)
-    } catch {
-      // Fallback local sync when backend approval route is not live yet
-    } finally {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(
-          `smartedu_course_approval_${item.id}`,
-          JSON.stringify({
-            status: 'published',
-            reviewed_by: reviewerName,
-            reviewed_at: now,
-            rejection_reason: null,
-          })
-        )
-      }
-      setItems((prev) =>
-        prev.map((row) =>
-          row.id === item.id
-            ? {
-                ...row,
-                status: 'published',
-                reviewed_by: reviewerName,
-                reviewed_at: now,
-                rejection_reason: null,
-              }
-            : row
-        )
-      )
+      await loadApprovals()
       toasts.add({ type: 'success', title: `Đã duyệt mở bán khóa "${item.title}"` })
+    } catch (error) {
+      const apiError = error as { response?: { data?: { detail?: string } } }
+      toasts.add({
+        type: 'error',
+        title: apiError.response?.data?.detail || 'Không thể lưu kết quả duyệt lên máy chủ.',
+      })
+    } finally {
       setProcessingId(null)
     }
   }
 
   const handleConfirmReject = async () => {
     if (!rejectTarget) return
+    if (rejectTarget.status !== 'pending_review') return
     const reason = rejectReason.trim()
     if (!reason) {
       toasts.add({ type: 'error', title: 'Vui lòng nhập lý do từ chối duyệt khóa học' })
@@ -190,40 +116,21 @@ export function AdminCourseApprovals() {
     }
 
     setProcessingId(rejectTarget.id)
-    const now = new Date().toISOString()
     try {
       await api.post(`/admin/courses/${rejectTarget.id}/reject`, { reason })
-    } catch {
-      // Fallback local sync
-    } finally {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(
-          `smartedu_course_approval_${rejectTarget.id}`,
-          JSON.stringify({
-            status: 'rejected',
-            reviewed_by: reviewerName,
-            reviewed_at: now,
-            rejection_reason: reason,
-          })
-        )
-      }
-      setItems((prev) =>
-        prev.map((row) =>
-          row.id === rejectTarget.id
-            ? {
-                ...row,
-                status: 'rejected',
-                reviewed_by: reviewerName,
-                reviewed_at: now,
-                rejection_reason: reason,
-              }
-            : row
-        )
-      )
-      toasts.add({ type: 'info', title: `Đã từ chối khóa "${rejectTarget.title}"` })
-      setProcessingId(null)
+      const rejectedTitle = rejectTarget.title
+      await loadApprovals()
+      toasts.add({ type: 'info', title: `Đã từ chối khóa "${rejectedTitle}"` })
       setRejectTarget(null)
       setRejectReason('')
+    } catch (error) {
+      const apiError = error as { response?: { data?: { detail?: string } } }
+      toasts.add({
+        type: 'error',
+        title: apiError.response?.data?.detail || 'Không thể lưu kết quả từ chối lên máy chủ.',
+      })
+    } finally {
+      setProcessingId(null)
     }
   }
 
@@ -260,6 +167,7 @@ export function AdminCourseApprovals() {
       {/* Filter Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
+          { id: 'draft', label: 'Chưa gửi duyệt', count: counts.draft },
           { id: 'pending_review', label: 'Chờ duyệt', count: counts.pending_review },
           { id: 'published', label: 'Đã duyệt mở bán', count: counts.published },
           { id: 'rejected', label: 'Đã từ chối', count: counts.rejected },
@@ -308,6 +216,7 @@ export function AdminCourseApprovals() {
                     <h2 className="text-base font-bold text-foreground">{item.title}</h2>
                     {item.status === 'published' && <Badge variant="success" label="Đã duyệt mở bán" />}
                     {item.status === 'pending_review' && <Badge variant="warning" label="Chờ duyệt" />}
+                    {item.status === 'draft' && <Badge variant="default" label="Chưa gửi duyệt" />}
                     {item.status === 'rejected' && <Badge variant="error" label="Đã từ chối" />}
                   </div>
 
@@ -338,7 +247,7 @@ export function AdminCourseApprovals() {
 
                 {/* Approve / Reject Actions */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {item.status !== 'published' && (
+                  {item.status === 'pending_review' && (
                     <Button
                       size="sm"
                       variant="primary"
@@ -349,7 +258,7 @@ export function AdminCourseApprovals() {
                       Duyệt mở bán
                     </Button>
                   )}
-                  {item.status !== 'rejected' && (
+                  {item.status === 'pending_review' && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -362,6 +271,11 @@ export function AdminCourseApprovals() {
                     >
                       Từ chối
                     </Button>
+                  )}
+                  {item.status === 'draft' && (
+                    <p className="max-w-56 text-xs text-muted-foreground">
+                      Giảng viên chưa gửi khóa học để duyệt.
+                    </p>
                   )}
                 </div>
               </div>

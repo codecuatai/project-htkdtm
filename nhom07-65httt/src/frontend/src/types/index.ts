@@ -59,6 +59,9 @@ export interface UserProfile {
   email: string
   role: string
   initials: string
+  avatar_url?: string | null
+  oauth_provider?: string | null
+  has_password?: boolean
   quota?: QuotaInfo
 }
 

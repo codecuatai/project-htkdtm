@@ -135,10 +135,7 @@ export function StudentSidebar() {
         onClick={() => router.push('/app/student/profile')}
         className="group flex items-center gap-3 rounded-2xl border border-border/80 bg-gradient-to-br from-surface-elevated to-muted/30 p-3 shadow-xs cursor-pointer hover:border-primary/40 hover:shadow-soft transition-all duration-200"
       >
-        <div className="relative">
-          <Avatar fallback={user.initials} size="md" status="online" />
-          <span className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-background" />
-        </div>
+        <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="md" status="online" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
             {user.name}

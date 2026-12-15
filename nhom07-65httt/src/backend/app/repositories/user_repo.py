@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.models.user import User
@@ -92,7 +92,8 @@ class UserRepository(BaseRepository):
             if not user.oauth_provider:
                 user.oauth_provider = oauth_provider
                 changed = True
-            if avatar_url and not user.avatar_url:
+            # OAuth profile URLs can expire or rotate; keep the newest provider URL.
+            if avatar_url and avatar_url != user.avatar_url:
                 user.avatar_url = avatar_url
                 changed = True
             if full_name and not user.full_name:
@@ -177,6 +178,20 @@ class UserRepository(BaseRepository):
             if token_version is not None:
                 user.token_version = token_version
             await self.db.commit()
+
+    async def set_password_if_unset(self, user_id: UUID, new_password_hash: str) -> bool:
+        """Set a password only when the user does not already have one."""
+        result = await self.db.execute(
+            update(User)
+            .where(User.id == user_id, User.password_hash.is_(None))
+            .values(
+                password_hash=new_password_hash,
+                reset_token=None,
+                reset_token_expiry=None,
+            )
+        )
+        await self.db.commit()
+        return result.rowcount == 1
 
     async def clear_reset_token(self, user_id: UUID) -> None:
         result = await self.db.execute(

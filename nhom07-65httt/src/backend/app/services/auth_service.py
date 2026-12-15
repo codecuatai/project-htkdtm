@@ -1,5 +1,8 @@
+import asyncio
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlsplit
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -19,11 +22,128 @@ from app.services.email_service import EmailService
 RESET_TOKEN_EXPIRE_MINUTES = 30
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCKOUT_MINUTES = 15
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
+AVATAR_CONTENT_TYPES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
+
+
+def _is_trusted_avatar_host(host: str | None) -> bool:
+    if not host:
+        return False
+    host = host.lower().rstrip(".")
+    return (
+        host == "googleusercontent.com"
+        or host.endswith(".googleusercontent.com")
+        or host == "fbcdn.net"
+        or host.endswith(".fbcdn.net")
+        or host == "fbsbx.com"
+        or host.endswith(".fbsbx.com")
+        or host == "graph.facebook.com"
+    )
+
+
+def _image_content_type(data: bytes) -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 class AuthService:
     def __init__(self, repo: UserRepository):
         self.repo = repo
+
+    async def _cache_oauth_avatar(self, user: User, source_url: str | None) -> User:
+        """Copy a provider avatar to our object storage and return a stable URL.
+
+        Google and Meta can return signed or expiring URLs. Storing a local
+        object makes the image stable and avoids exposing provider URLs to every
+        frontend view.
+        """
+        if not source_url:
+            return user
+
+        from app.clients.minio_client import MinioClient
+
+        try:
+            import httpx
+
+            current_url = source_url
+            content: bytes | None = None
+            media_type: str | None = None
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+                for _ in range(5):
+                    parsed = urlsplit(current_url)
+                    if parsed.scheme != "https" or not _is_trusted_avatar_host(parsed.hostname):
+                        raise ValueError("OAuth avatar URL is not from a trusted provider")
+
+                    async with client.stream("GET", current_url, headers={"Accept": "image/*"}) as response:
+                        if response.is_redirect:
+                            location = response.headers.get("location")
+                            if not location:
+                                raise ValueError("OAuth avatar redirect has no destination")
+                            current_url = urljoin(current_url, location)
+                            continue
+
+                        response.raise_for_status()
+                        declared_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                        if declared_type not in AVATAR_CONTENT_TYPES:
+                            raise ValueError("OAuth provider did not return a supported image")
+                        content_length = response.headers.get("content-length")
+                        if content_length and int(content_length) > MAX_AVATAR_BYTES:
+                            raise ValueError("OAuth avatar exceeds the size limit")
+
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for chunk in response.aiter_bytes():
+                            total += len(chunk)
+                            if total > MAX_AVATAR_BYTES:
+                                raise ValueError("OAuth avatar exceeds the size limit")
+                            chunks.append(chunk)
+                        content = b"".join(chunks)
+                        media_type = _image_content_type(content)
+                        if not media_type or media_type != declared_type:
+                            raise ValueError("OAuth avatar content is not a valid image")
+                        break
+                else:
+                    raise ValueError("Too many OAuth avatar redirects")
+
+            if not content or not media_type:
+                raise ValueError("OAuth provider returned an empty avatar")
+
+            extension = AVATAR_CONTENT_TYPES[media_type]
+            storage_key = f"avatars/{user.id}.{extension}"
+
+            def upload_avatar() -> None:
+                MinioClient().upload_file(content, storage_key, media_type)
+
+            await asyncio.to_thread(upload_avatar)
+
+            stable_url = f"/api/v1/auth/avatars/{user.id}.{extension}"
+            if user.avatar_url != stable_url:
+                user.avatar_url = stable_url
+                user = await self.repo.update(user)
+                from app.core.cache import RedisCache
+
+                await RedisCache().delete(RedisCache.cache_key_profile(user.id))
+            return user
+        except Exception:
+            logging.exception("Could not cache OAuth avatar for user %s", user.id)
+            # Do not keep an expired provider URL that will render as a broken
+            # image. A later OAuth login will retry the download.
+            if user.avatar_url and not user.avatar_url.startswith("/api/v1/auth/avatars/"):
+                user.avatar_url = None
+                user = await self.repo.update(user)
+            return user
 
     async def register(self, email: str, password: str, full_name: str | None, role: str = "student") -> User:
         if role not in ("student", "lecturer"):
@@ -178,9 +298,10 @@ class AuthService:
             oauth_provider="google",
             google_id=google_id,
             full_name=full_name,
-            avatar_url=avatar_url,
+            avatar_url=None,
             requested_role=requested_role,
         )
+        user = await self._cache_oauth_avatar(user, avatar_url)
 
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
@@ -296,9 +417,10 @@ class AuthService:
             oauth_provider="facebook",
             facebook_id=facebook_id,
             full_name=full_name,
-            avatar_url=avatar_url,
+            avatar_url=None,
             requested_role=requested_role,
         )
+        user = await self._cache_oauth_avatar(user, avatar_url)
 
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")

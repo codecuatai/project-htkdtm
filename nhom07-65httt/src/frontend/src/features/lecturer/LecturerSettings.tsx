@@ -12,6 +12,8 @@ import { useToast } from '../../components/ui/useToast'
 type ApiUser = {
   full_name: string | null
   email: string
+  oauth_provider?: string | null
+  has_password?: boolean
   created_at: string | null
   quota?: {
     storage_limit_mb: number
@@ -26,6 +28,8 @@ function mapApiUser(u: ApiUser | null) {
   return {
     full_name: u.full_name,
     email: u.email,
+    oauth_provider: u.oauth_provider ?? null,
+    has_password: u.has_password ?? !u.oauth_provider,
     created_at: u.created_at,
     quota: u.quota ? {
       storageUsed: u.quota.storage_used_mb,
@@ -42,6 +46,8 @@ export function LecturerSettings() {
   const [rawUser, setRawUser] = useState<{
     full_name: string | null
     email: string
+    oauth_provider: string | null
+    has_password: boolean
     created_at: string | null
     quota?: { storageUsed: number; storageTotal: number; tokensUsed: number; tokensTotal: number }
   } | null>(null)
@@ -84,8 +90,9 @@ export function LecturerSettings() {
   }
 
   const handleChangePassword = async () => {
+    const hasPassword = rawUser?.has_password ?? true
     setPasswordError('')
-    if (!currentPassword) {
+    if (hasPassword && !currentPassword) {
       setPasswordError('Vui lòng nhập mật khẩu hiện tại')
       return
     }
@@ -101,20 +108,27 @@ export function LecturerSettings() {
       setPasswordError('Mật khẩu mới phải có ít nhất 8 ký tự')
       return
     }
-    if (newPassword === currentPassword) {
+    if (hasPassword && newPassword === currentPassword) {
       setPasswordError('Mật khẩu mới phải khác mật khẩu hiện tại')
       return
     }
     setPasswordSaving(true)
     try {
-      await authApi.changePassword(currentPassword, newPassword)
+      if (hasPassword) {
+        await authApi.changePassword(currentPassword, newPassword)
+      } else {
+        await authApi.setPassword(newPassword)
+        setRawUser((user) => user ? { ...user, has_password: true } : user)
+      }
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-      toast({ type: 'success', title: 'Đổi mật khẩu thành công' })
+      toast({ type: 'success', title: hasPassword ? 'Đổi mật khẩu thành công' : 'Đã tạo mật khẩu đăng nhập' })
     } catch (err: unknown) {
       const errorMsg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-      setPasswordError(errorMsg || 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại.')
+      setPasswordError(errorMsg || (hasPassword
+        ? 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại.'
+        : 'Không thể tạo mật khẩu. Vui lòng thử lại.'))
     } finally {
       setPasswordSaving(false)
     }
@@ -170,13 +184,20 @@ export function LecturerSettings() {
         <Card className="overflow-hidden">
           <div className="px-4 py-3 border-b border-border flex items-center gap-2">
             <Lock className="h-4 w-4 text-accent" />
-            <h3 className="font-semibold text-foreground">Đổi Mật Khẩu</h3>
+            <h3 className="font-semibold text-foreground">{rawUser?.has_password === false ? 'Tạo mật khẩu đăng nhập' : 'Đổi Mật Khẩu'}</h3>
           </div>
           <div className="p-4 space-y-4">
-            <div>
-              <label className="text-sm font-medium text-foreground block mb-1">Mật khẩu hiện tại</label>
-              <Input type="password" value={currentPassword} onChange={setCurrentPassword} placeholder="Nhập mật khẩu hiện tại" />
-            </div>
+            {rawUser?.has_password !== false && (
+              <div>
+                <label className="text-sm font-medium text-foreground block mb-1">Mật khẩu hiện tại</label>
+                <Input type="password" value={currentPassword} onChange={setCurrentPassword} placeholder="Nhập mật khẩu hiện tại" />
+              </div>
+            )}
+            {rawUser?.has_password === false && (
+              <p className="text-xs text-muted-foreground">
+                Bạn đang đăng nhập bằng {rawUser.oauth_provider === 'facebook' ? 'Facebook' : rawUser.oauth_provider === 'google' ? 'Google' : 'tài khoản liên kết'}. Tạo mật khẩu để có thể đăng nhập thêm bằng email.
+              </p>
+            )}
             <div>
               <label className="text-sm font-medium text-foreground block mb-1">Mật khẩu mới</label>
               <Input type="password" value={newPassword} onChange={setNewPassword} placeholder="Nhập mật khẩu mới" />
@@ -193,7 +214,7 @@ export function LecturerSettings() {
             )}
             <div className="flex justify-end pt-2">
               <Button variant="outline" onClick={handleChangePassword} loading={passwordSaving}>
-                Đổi mật khẩu
+                {rawUser?.has_password === false ? 'Tạo mật khẩu' : 'Đổi mật khẩu'}
               </Button>
             </div>
           </div>

@@ -8,6 +8,9 @@ export const mapApiUser = (user: AuthUser) => ({
   name: user.full_name || user.email,
   email: user.email,
   role: user.role,
+  avatar_url: user.avatar_url,
+  oauth_provider: user.oauth_provider ?? null,
+  has_password: user.has_password ?? !user.oauth_provider,
   initials: (user.full_name || user.email)
     .split(' ')
     .map((n: string) => n[0])

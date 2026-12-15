@@ -141,17 +141,21 @@ class Settings(BaseSettings):
     MAIL_FROM_NAME: str = "Learning Hub"
 
     # Payment Gateway Configuration
-    VNPAY_URL: str = "https://sandbox.vnpay.vn/payv2/vpcpay.html"
+    VNPAY_URL: str = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
     VNPAY_MERCHANT_ID: str = ""
     VNPAY_HASH_SECRET: str = ""
+    VNPAY_BANK_CODE: str = "VNPAYQR"
     VNPAY_RETURN_URL: str = "http://localhost:3000/payment/return"
+    # Configure this URL in the VNPAY merchant portal; callbacks are sent to the API.
+    VNPAY_IPN_URL: str = ""
 
     MOMO_URL: str = "https://test-payment.momo.vn/v2/gateway/api/create"
     MOMO_PARTNER_CODE: str = ""
     MOMO_ACCESS_KEY: str = ""
     MOMO_SECRET_KEY: str = ""
     MOMO_RETURN_URL: str = "http://localhost:3000/payment/return"
-    ENABLE_MOCK_PAYMENT: bool = True
+    MOMO_IPN_URL: str = ""
+    ENABLE_MOCK_PAYMENT: bool = False
 
     @model_validator(mode="after")
     def validate_secrets(self) -> "Settings":

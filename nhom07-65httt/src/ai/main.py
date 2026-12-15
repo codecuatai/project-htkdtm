@@ -453,9 +453,16 @@ async def generate_quiz(payload: QuizGenerateRequest, _=Depends(verify_internal_
     """Generate quiz questions from context."""
     from src.agents.quiz import generate_quiz as _generate_quiz
 
-    questions = await run_in_threadpool(
-        _generate_quiz, payload.context, payload.quiz_type, payload.question_count
-    )
+    try:
+        questions = await run_in_threadpool(
+            _generate_quiz, payload.context, payload.quiz_type, payload.question_count
+        )
+    except Exception as exc:
+        logging.getLogger("ai.study").warning("Quiz generation unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="AI hiện chưa tạo được đề. Kiểm tra và kích hoạt khóa Gemini API trong Quản trị → Khóa API & AI.",
+        ) from exc
     return QuizGenerateResponse(
         questions=[
             QuizQuestion(
@@ -552,7 +559,14 @@ async def generate_flashcards(payload: FlashcardGenerateRequest, _=Depends(verif
     """Generate flashcards from context."""
     from src.agents.flashcard import generate_flashcards as _generate_flashcards
 
-    items = await run_in_threadpool(_generate_flashcards, payload.context, payload.set_name, payload.count)
+    try:
+        items = await run_in_threadpool(_generate_flashcards, payload.context, payload.set_name, payload.count)
+    except Exception as exc:
+        logging.getLogger("ai.study").warning("Flashcard generation unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="AI hiện chưa tạo được thẻ. Kiểm tra và kích hoạt khóa Gemini API trong Quản trị → Khóa API & AI.",
+        ) from exc
     return FlashcardGenerateResponse(
         items=[
             FlashcardItem(id=item["id"], front=item["front"], back=item["back"])

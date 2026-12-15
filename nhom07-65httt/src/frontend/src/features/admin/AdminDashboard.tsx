@@ -39,6 +39,7 @@ interface UserItem {
   id: string
   email: string
   full_name: string | null
+  avatar_url?: string | null
   role: string
   is_active: boolean
   created_at: string | null
@@ -334,6 +335,7 @@ export function AdminDashboard() {
                     <td className="py-3 px-5">
                       <div className="flex items-center gap-2.5">
                         <Avatar
+                          src={u.avatar_url ?? undefined}
                           fallback={(u.full_name || u.email).split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
                           size="sm"
                           className="ring-1 ring-fuchsia-500/10"

@@ -17,7 +17,7 @@ def generate_quiz_task(self, document_id: str, quiz_type: str = "quick", questio
         # whole document instead of 5 random UUID-noise chunks.
         context, total_chunks = build_document_context(document_id)
         if not context:
-            return {"status": "error", "message": "Document has no indexed content yet"}
+            raise ValueError("Tài liệu chưa có nội dung được lập chỉ mục")
 
         import httpx
         from src.core.config import settings
@@ -35,9 +35,20 @@ def generate_quiz_task(self, document_id: str, quiz_type: str = "quick", questio
         )
         response.raise_for_status()
         data = response.json()
+        questions = data.get("questions", [])
+        if not questions:
+            raise ValueError("AI không tạo được câu hỏi từ tài liệu này")
 
-        return {"status": "completed", "questions": data.get("questions", [])}
+        return {"status": "completed", "questions": questions}
 
     except Exception as exc:
         logger.warning("generate_quiz_task failed for %s: %s", document_id, exc)
+        # Configuration/client errors will not improve by retrying. Let
+        # Celery record FAILURE so the API can stop the UI's progress state.
+        try:
+            import httpx
+            if isinstance(exc, httpx.HTTPStatusError) and (exc.response.status_code < 500 or exc.response.status_code == 503):
+                raise exc
+        except ImportError:
+            pass
         raise self.retry(exc=exc, countdown=15)

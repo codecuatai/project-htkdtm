@@ -10,6 +10,14 @@ class SocialChatRoomCreate(BaseModel):
     member_ids: list[UUID] = Field(default_factory=list, max_length=50)
 
 
+class SocialChatRoomRename(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class SocialChatMemberAdd(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
 class SocialChatMessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
@@ -41,6 +49,7 @@ class SocialChatRoomResponse(BaseModel):
     member_count: int
     last_message: str | None
     updated_at: datetime
+    can_manage: bool = False
 
 
 class SocialChatRoomsResponse(BaseModel):

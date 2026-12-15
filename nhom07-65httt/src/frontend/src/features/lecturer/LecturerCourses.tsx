@@ -77,13 +77,24 @@ export function LecturerCourses() {
   }
 
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'published': return <Badge variant="success" label="Đã xuất bản" />
-      case 'draft': return <Badge variant="warning" label="Bản nháp" />
-      case 'archived': return <Badge variant="default" label="Đã lưu trữ" />
-      default: return <Badge variant="default" label={status} />
+  const getStatusBadge = (course: Course) => {
+    if (course.status === 'archived') return <Badge variant="default" label="Đã lưu trữ" />
+    if (course.status === 'rejected' || course.approval_status === 'rejected') {
+      return <Badge variant="error" label="Bị từ chối duyệt" />
     }
+    if (course.approval_status === 'approved' && course.status === 'published') {
+      return <Badge variant="success" label="Đã duyệt mở bán" />
+    }
+    if (course.approval_status === 'pending_review' || course.status === 'pending_review') {
+      return <Badge variant="primary" label="Chờ Admin duyệt" />
+    }
+    if (course.status === 'published') {
+      return <Badge variant="warning" label="Cần gửi duyệt" />
+    }
+    if (course.status === 'draft' || course.approval_status === 'draft') {
+      return <Badge variant="warning" label="Bản nháp" />
+    }
+    return <Badge variant="default" label={course.status} />
   }
 
   const openCourseWorkspace = (courseId: string) => {
@@ -183,7 +194,7 @@ export function LecturerCourses() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3">{getStatusBadge(course.status)}</td>
+                      <td className="px-4 py-3">{getStatusBadge(course)}</td>
                       <td className="px-4 py-3 text-sm font-medium">
                         {course.price === 0 ? 'Miễn phí' : `${new Intl.NumberFormat('vi-VN').format(course.price)} đ`}
                       </td>

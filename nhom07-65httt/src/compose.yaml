@@ -119,12 +119,17 @@ services:
       FACEBOOK_GRAPH_API_VERSION: ${FACEBOOK_GRAPH_API_VERSION:-v27.0}
       VNPAY_MERCHANT_ID: ${VNPAY_MERCHANT_ID:-}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_URL: ${VNPAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_BANK_CODE: ${VNPAY_BANK_CODE:-VNPAYQR}
       VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:3000/payment/return}
+      VNPAY_IPN_URL: ${VNPAY_IPN_URL:-}
       MOMO_PARTNER_CODE: ${MOMO_PARTNER_CODE:-}
       MOMO_ACCESS_KEY: ${MOMO_ACCESS_KEY:-}
       MOMO_SECRET_KEY: ${MOMO_SECRET_KEY:-}
+      MOMO_URL: ${MOMO_URL:-https://test-payment.momo.vn/v2/gateway/api/create}
       MOMO_RETURN_URL: ${MOMO_RETURN_URL:-http://localhost:3000/payment/return}
-      ENABLE_MOCK_PAYMENT: ${ENABLE_MOCK_PAYMENT:-true}
+      MOMO_IPN_URL: ${MOMO_IPN_URL:-}
+      ENABLE_MOCK_PAYMENT: ${ENABLE_MOCK_PAYMENT:-false}
       SMTP_HOST: ${SMTP_HOST:-localhost}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_USER: ${SMTP_USER:-}

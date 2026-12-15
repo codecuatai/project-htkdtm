@@ -239,7 +239,7 @@ export function Header() {
                 className="flex items-center gap-2 rounded-md p-1 pr-2 hover:bg-muted transition"
                 aria-label="Menu tài khoản"
               >
-                <Avatar fallback={user.initials} size="sm" />
+                <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="sm" />
                 <span className="hidden md:block text-sm font-medium text-foreground">
                   {user.name.split(' ')[0]}
                 </span>

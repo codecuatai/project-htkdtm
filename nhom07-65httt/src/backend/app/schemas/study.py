@@ -123,6 +123,8 @@ class FlashcardResponse(BaseModel):
     document_id: UUID | None = None
     items: list[FlashcardItemResponse]
     created_at: datetime
+    generation_status: str = "ready"
+    error: str | None = None
 
 
 class EssaySubmitRequest(BaseModel):

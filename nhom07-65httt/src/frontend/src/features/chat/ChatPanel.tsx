@@ -21,6 +21,7 @@ export function ChatPanel() {
   const sendMessage = useAppStore((s) => s.chat.sendMessage)
   const docs = useAppStore((s) => s.documents.items)
   const userInitials = useAppStore((s) => s.auth.user?.initials ?? '?')
+  const userAvatarUrl = useAppStore((s) => s.auth.user?.avatar_url ?? undefined)
 
   const initialQuery = searchParams?.get('initialQuery')
   const [input, setInput] = useState(initialQuery || '')
@@ -279,6 +280,7 @@ export function ChatPanel() {
                 </div>
                 {msg.role === 'user' && (
                   <Avatar
+                    src={userAvatarUrl}
                     fallback={userInitials}
                     size="sm"
                     className="h-7 w-7"

@@ -178,25 +178,20 @@ def generate_answer(
         "Nếu CONVERSATION_HISTORY có, dùng như ngữ cảnh nhưng tài liệu RAG luôn là nguồn ưu tiên."
     )
 
+    generation_failed = False
     try:
         answer = generate_content(
             prompt=user_message,
             system_instruction=system_prompt,
         )
-    except Exception as exc:
-        # Grounded degradation (never generic): surface the actual retrieved
-        # excerpts with page refs so the user sees real document content even
-        # when the LLM is temporarily unavailable. Raises nothing — chat must
-        # always answer, but with real quotes, not templates.
-        excerpts = "\n\n".join(
-            f"[Trang {c.get('page_number', '?')}] {c['text'][:400]}"
-            for c in context_chunks[:5]
-        )
+    except Exception:
+        generation_failed = True
+        # Do not present arbitrary retrieved passages as an AI answer. The
+        # caller can show this explicit configuration message and retry later.
         answer = (
-            "Hệ thống AI tạo sinh tạm thời không khả dụng, "
-            f"dưới đây là {min(len(context_chunks), 5)} đoạn trích gốc liên quan nhất "
-            f"từ tài liệu cho câu hỏi của bạn (lỗi kỹ thuật: {type(exc).__name__}).\n\n"
-            f"{excerpts}\n\nVui lòng thử hỏi lại sau ít phút để nhận câu trả lời tổng hợp đầy đủ."
+            "Mình chưa thể tạo câu trả lời lúc này vì dịch vụ AI chưa sẵn sàng. "
+            "Vui lòng kiểm tra khóa Gemini API trong Quản trị → Khóa API & AI, "
+            "sau đó gửi lại câu hỏi."
         )
 
     citations = [
@@ -209,7 +204,7 @@ def generate_answer(
             "lesson_id": c.get("lesson_id"),
             "material_id": c.get("material_id"),
         }
-        for c in context_chunks
+        for c in ([] if generation_failed else context_chunks)
     ]
 
     return {"answer": answer, "citations": citations}

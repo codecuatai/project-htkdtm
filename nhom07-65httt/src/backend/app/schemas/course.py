@@ -99,9 +99,11 @@ class CourseResponse(BaseModel):
 
     @model_validator(mode="after")
     def compute_allowed_action(self):
-        if (self.offer_type or "").upper() == "EXTERNAL_REFERENCE":
+        is_published = (self.status or "").lower() == "published"
+        is_approved = (self.approval_status or "").lower() == "approved"
+        if is_published and (self.offer_type or "").upper() == "EXTERNAL_REFERENCE":
             self.allowed_action = "external_redirect"
-        elif self.status == "published" or self.approval_status == "approved":
+        elif is_published and is_approved:
             self.allowed_action = "buy"
         else:
             self.allowed_action = "unavailable"

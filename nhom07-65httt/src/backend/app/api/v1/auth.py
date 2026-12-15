@@ -1,5 +1,6 @@
 """Auth API endpoints."""
 
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -27,6 +28,7 @@ from app.schemas import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     TokenResponse,
     UpdateProfileRequest,
 )
@@ -34,6 +36,12 @@ from app.services.auth_service import AuthService
 
 router = APIRouter()
 REFRESH_COOKIE_NAME = "refresh_token"
+AVATAR_MEDIA_TYPES = {
+    "jpg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+    "gif": "image/gif",
+}
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
@@ -84,8 +92,46 @@ def _build_user_response(user: User) -> AuthUserResponse:
         avatar_url=user.avatar_url,
         role=user.role,
         oauth_provider=user.oauth_provider,
+        has_password=bool(user.password_hash),
         created_at=user.created_at,
         quota=quota_resp,
+    )
+
+
+@router.get("/avatars/{user_id}.{extension}", include_in_schema=False)
+async def get_oauth_avatar(
+    user_id: UUID,
+    extension: str,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Serve a stable, per-user OAuth avatar copied into object storage."""
+    media_type = AVATAR_MEDIA_TYPES.get(extension.lower())
+    if not media_type:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+
+    user = await UserRepository(db).get_by_id(user_id)
+    expected_url = f"/api/v1/auth/avatars/{user_id}.{extension.lower()}"
+    if not user or user.avatar_url != expected_url:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+
+    storage_key = f"avatars/{user_id}.{extension.lower()}"
+
+    def read_avatar() -> bytes | None:
+        from app.clients.minio_client import MinioClient
+
+        return MinioClient().get_file_bytes(storage_key)
+
+    content = await asyncio.to_thread(read_avatar)
+    if not content:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found")
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -265,7 +311,9 @@ async def me(current_user: User = Depends(get_current_user)) -> AuthUserResponse
     cache_key = RedisCache.cache_key_profile(current_user.id)
     cached = await cache.get(cache_key)
     if cached:
-        return AuthUserResponse(**cached)
+        cached_response = dict(cached)
+        cached_response.setdefault("has_password", bool(current_user.password_hash))
+        return AuthUserResponse(**cached_response)
 
     response = _build_user_response(current_user)
     await cache.set(cache_key, response.model_dump(mode="json"), ttl=settings.REDIS_CACHE_TTL_PROFILE)
@@ -314,6 +362,32 @@ async def change_password(
     cache = RedisCache()
     await cache.delete(RedisCache.cache_key_profile(current_user.id))
     return MessageResponse(message="Đổi mật khẩu thành công")
+
+
+@router.post("/set-password", response_model=MessageResponse)
+@limiter.limit("5/minute")
+async def set_password(
+    request: Request,
+    payload: SetPasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    """Allow an authenticated OAuth user to create their first local password."""
+    from app.core.security import hash_password
+
+    updated = await UserRepository(db).set_password_if_unset(
+        current_user.id,
+        hash_password(payload.new_password),
+    )
+    if not updated:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tài khoản đã có mật khẩu. Hãy dùng chức năng đổi mật khẩu.",
+        )
+
+    cache = RedisCache()
+    await cache.delete(RedisCache.cache_key_profile(current_user.id))
+    return MessageResponse(message="Đã tạo mật khẩu đăng nhập thành công")
 
 
 @router.put("/me", response_model=AuthUserResponse)

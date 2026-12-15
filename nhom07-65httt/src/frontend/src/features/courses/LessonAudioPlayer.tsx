@@ -79,7 +79,8 @@ export function LessonAudioPlayer({ lessonId, lessonTitle, className }: LessonAu
         }
       } catch (err: unknown) {
         console.error('Failed to fetch audio summary:', err)
-        setError('Không thể tạo âm thanh tóm tắt bài học. Vui lòng thử lại sau.')
+        const apiError = err as { response?: { data?: { detail?: string } } }
+        setError(apiError.response?.data?.detail || 'Không thể tạo âm thanh tóm tắt bài học. Vui lòng thử lại sau.')
       } finally {
         setIsLoading(false)
       }

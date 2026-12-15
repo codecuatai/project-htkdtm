@@ -114,7 +114,7 @@ export function AdminProfile() {
         {/* Main profile edit card */}
         <Card className="border-border shadow-soft bg-surface-elevated p-4 sm:p-6 space-y-6">
           <div className="flex items-center gap-4 border-b border-border pb-6">
-            <Avatar fallback={initials} size="lg" className="ring-4 ring-fuchsia-500/10" />
+            <Avatar src={user?.avatar_url ?? undefined} fallback={initials} size="lg" className="ring-4 ring-fuchsia-500/10" />
             <div>
               <h2 className="text-xl font-bold text-foreground">{displayName}</h2>
               <p className="text-xs text-muted-foreground capitalize flex items-center gap-1.5 mt-0.5">
