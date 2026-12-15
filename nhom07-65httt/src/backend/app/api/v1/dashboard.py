@@ -281,7 +281,7 @@ async def get_my_dashboard(
             select(LessonProgress.enrollment_id, func.count(LessonProgress.id))
             .where(
                 LessonProgress.enrollment_id.in_(enrollment_ids),
-                LessonProgress.is_completed.is_(True),
+                LessonProgress.completed.is_(True),
             )
             .group_by(LessonProgress.enrollment_id)
         )

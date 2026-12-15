@@ -27,6 +27,7 @@ export function AdminBI() {
     key: '',
     error: null,
   })
+  const [supersetUrl, setSupersetUrl] = useState<string | null>(null)
   const loading = requestState.key !== requestKey
   const error = loading ? null : requestState.error
   const mountRef = useRef<HTMLDivElement>(null)
@@ -36,6 +37,7 @@ export function AdminBI() {
     ;(async () => {
       try {
         const res = await api.get<EmbedInfo>(`/admin/bi/embed?dashboard=${active}`)
+        if (!cancelled) setSupersetUrl(res.data.superset_url)
         const { embedDashboard } = await import('@superset-ui/embedded-sdk')
         if (cancelled || !mountRef.current) return
         mountRef.current.innerHTML = ''
@@ -50,6 +52,7 @@ export function AdminBI() {
         if (iframe) {
           iframe.style.width = '100%'
           iframe.style.height = '100%'
+          iframe.style.minHeight = '75vh'
           iframe.style.border = '0'
         }
         if (!cancelled) setRequestState({ key: requestKey, error: null })
@@ -57,10 +60,10 @@ export function AdminBI() {
         if (!cancelled) {
           const status = (error as { response?: { status?: number } })?.response?.status
           const errorMessage = status === 503
-            ? 'BI chưa được cấu hình trên máy chủ. Cần cấu hình Superset và mật khẩu quản trị cho API.'
+            ? 'Dịch vụ BI Superset đang khởi động hoặc phản hồi chậm (503). Vui lòng bấm "Tải lại" sau vài giây.'
             : status === 404
               ? 'Không tìm thấy dashboard BI. Hãy chạy bootstrap/import dashboard cho Superset.'
-              : 'Không thể kết nối dashboard BI. Hãy kiểm tra Superset đang chạy, địa chỉ Superset mở được từ trình duyệt và cấu hình CORS/nhúng dashboard.'
+              : 'Không thể kết nối dashboard BI. Vui lòng bấm "Tải lại" hoặc kiểm tra trạng thái Superset.'
           setRequestState({
             key: requestKey,
             error: errorMessage,
@@ -90,11 +93,25 @@ export function AdminBI() {
         <Button size="sm" variant="ghost" onClick={() => setReloadKey((k) => k + 1)}>
           Tải lại
         </Button>
+        {supersetUrl && (
+          <a
+            href={supersetUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+          >
+            Mở Superset ↗
+          </a>
+        )}
       </div>
-      <Card className="p-0 overflow-hidden">
-        {loading && <p className="p-6 text-sm text-text-secondary">Đang tải dashboard...</p>}
+      <Card className="relative p-0 overflow-hidden min-h-[75vh]">
+        {loading && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/80 backdrop-blur-xs">
+            <p className="text-sm text-muted-foreground">Đang tải dashboard BI...</p>
+          </div>
+        )}
         {error && <p className="p-6 text-sm text-red-500">{error}</p>}
-        <div ref={mountRef} className={cn('h-[75vh] w-full', (loading || error) && 'hidden')} />
+        <div ref={mountRef} className={cn('h-[75vh] w-full', error && 'hidden')} />
       </Card>
     </div>
   )
