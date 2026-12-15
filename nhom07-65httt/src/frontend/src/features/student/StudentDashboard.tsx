@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   BookOpen,
@@ -22,32 +22,33 @@ import { Card } from '../../components/ui/Card'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { WeaknessRemediationWidget } from './WeaknessRemediationWidget'
 
+function formatRelativeTime(dateStr: string, nowMs: number) {
+  const diffMs = nowMs - new Date(dateStr).getTime()
+  const diffMins = Math.floor(diffMs / 60000)
+  const diffHours = Math.floor(diffMins / 60)
+  const diffDays = Math.floor(diffHours / 24)
+
+  if (diffMins < 60) return `${Math.max(1, diffMins)} phút trước`
+  if (diffHours < 24) return `${diffHours} giờ trước`
+  if (diffDays < 7) return `${diffDays} ngày trước`
+  return new Date(dateStr).toLocaleDateString('vi-VN')
+}
+
 export function StudentDashboard() {
   const router = useRouter()
   const user = useAppStore((s) => s.auth.user)
   const { courses, stats, recentActivity, loading, fetchDashboard } = useStudentDashboard()
+  const [nowMs] = useState(() => Date.now())
 
   useEffect(() => {
     fetchDashboard()
   }, [fetchDashboard])
 
   const getGreeting = () => {
-    const hr = new Date().getHours()
+    const hr = new Date(nowMs).getHours()
     if (hr < 12) return 'Chào buổi sáng'
     if (hr < 18) return 'Chào buổi chiều'
     return 'Chào buổi tối'
-  }
-
-  const formatRelativeTime = (dateStr: string) => {
-    const diffMs = Date.now() - new Date(dateStr).getTime()
-    const diffMins = Math.floor(diffMs / 60000)
-    const diffHours = Math.floor(diffMins / 60)
-    const diffDays = Math.floor(diffHours / 24)
-
-    if (diffMins < 60) return `${Math.max(1, diffMins)} phút trước`
-    if (diffHours < 24) return `${diffHours} giờ trước`
-    if (diffDays < 7) return `${diffDays} ngày trước`
-    return new Date(dateStr).toLocaleDateString('vi-VN')
   }
 
   const continueCourse = courses.find((c) => c.completion_percent < 100) || courses[0]
@@ -245,7 +246,7 @@ export function StudentDashboard() {
                     <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     <div className="min-w-0 flex-1">
                       <p className="text-foreground line-clamp-1">{act.title}</p>
-                      <p className="text-2xs text-muted-foreground">{formatRelativeTime(act.created_at)}</p>
+                      <p className="text-2xs text-muted-foreground">{formatRelativeTime(act.created_at, nowMs)}</p>
                     </div>
                   </li>
                 ))}
