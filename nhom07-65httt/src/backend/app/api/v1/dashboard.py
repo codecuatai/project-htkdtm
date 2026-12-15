@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.progress import _count_lessons_by_course
-from app.core import cache
+from app.core.cache import RedisCache
 from app.dependencies.auth import get_current_user
 from app.dependencies.db import get_db
 from app.models.chat import ChatMessage, ChatSession
@@ -234,13 +234,63 @@ async def get_my_dashboard(
     current_user: User = Depends(get_current_user),
 ) -> DashboardResponse:
     """Get student dashboard data with enrollments, stats, and recent activity."""
+    redis_cache = RedisCache()
+    dash_cache_key = f"cache:my_dashboard:{current_user.id}"
+    cached_dash = await redis_cache.get(dash_cache_key)
+    if cached_dash:
+        return DashboardResponse(**cached_dash)
+
     enrollment_repo = EnrollmentRepository(db)
-    material_repo = CourseMaterialRepository(db)
-    progress_repo = ProgressRepository(db)
-    lesson_progress_repo = LessonProgressRepository(db)
-    progress_service = ProgressService(progress_repo, material_repo, enrollment_repo)
 
     enrollments = await enrollment_repo.list_by_student(current_user.id, status=None)
+
+    # Batch-fetch material, lesson, and completion counts to avoid N+1 SQL round-trips
+    course_ids = [e.course_id for e in enrollments if e.course_id]
+    enrollment_ids = [e.id for e in enrollments]
+
+    mat_counts: dict[UUID, int] = {}
+    lesson_counts: dict[UUID, int] = {}
+    completed_mat_counts: dict[UUID, int] = {}
+    completed_lesson_counts: dict[UUID, int] = {}
+
+    if course_ids:
+        from app.models.course_content import Lesson, Section
+
+        mc_rows = await db.execute(
+            select(CourseMaterial.course_id, func.count(CourseMaterial.id))
+            .where(CourseMaterial.course_id.in_(course_ids))
+            .group_by(CourseMaterial.course_id)
+        )
+        mat_counts = dict(mc_rows.all())
+
+        lc_rows = await db.execute(
+            select(Section.course_id, func.count(Lesson.id))
+            .join(Lesson, Lesson.section_id == Section.id)
+            .where(Section.course_id.in_(course_ids))
+            .group_by(Section.course_id)
+        )
+        lesson_counts = dict(lc_rows.all())
+
+    if enrollment_ids:
+        cm_rows = await db.execute(
+            select(MaterialProgress.enrollment_id, func.count(MaterialProgress.id))
+            .where(
+                MaterialProgress.enrollment_id.in_(enrollment_ids),
+                MaterialProgress.completed_at.is_not(None),
+            )
+            .group_by(MaterialProgress.enrollment_id)
+        )
+        completed_mat_counts = dict(cm_rows.all())
+
+        cl_rows = await db.execute(
+            select(LessonProgress.enrollment_id, func.count(LessonProgress.id))
+            .where(
+                LessonProgress.enrollment_id.in_(enrollment_ids),
+                LessonProgress.is_completed.is_(True),
+            )
+            .group_by(LessonProgress.enrollment_id)
+        )
+        completed_lesson_counts = dict(cl_rows.all())
 
     courses = []
     total_materials = 0
@@ -249,16 +299,16 @@ async def get_my_dashboard(
 
     for enrollment in enrollments:
         course = enrollment.course
-        total_mat = await material_repo.count_by_course(course.id) if course else 0
-        completed_mat = await progress_repo.count_completed(enrollment.id)
-        total_lessons = await _count_lessons_by_course(db, course.id) if course else 0
-        completed_lessons = len(await lesson_progress_repo.get_completed_lesson_ids(enrollment.id))
-        completion_pct = await progress_service.get_course_completion_percent(
-            enrollment.id,
-            enrollment.course_id,
-            total_lessons=total_lessons,
-            completed_lessons=completed_lessons,
-        )
+        total_mat = mat_counts.get(enrollment.course_id, 0) if course else 0
+        completed_mat = completed_mat_counts.get(enrollment.id, 0)
+        total_lessons = lesson_counts.get(enrollment.course_id, 0) if course else 0
+        completed_lessons = completed_lesson_counts.get(enrollment.id, 0)
+        if total_lessons > 0:
+            completion_pct = round(min(100.0, (completed_lessons / total_lessons) * 100.0), 1)
+        elif total_mat > 0:
+            completion_pct = round(min(100.0, (completed_mat / total_mat) * 100.0), 1)
+        else:
+            completion_pct = 0.0
 
         courses.append(
             DashboardCourseProgress(
@@ -283,7 +333,6 @@ async def get_my_dashboard(
 
     # Collect student activities for recent feed
     activities: list[DashboardActivity] = []
-    enrollment_ids = [e.id for e in enrollments]
 
     if enrollment_ids:
         quiz_res = await db.execute(
@@ -361,11 +410,13 @@ async def get_my_dashboard(
         daily_goal_percent=daily_goal_percent,
     )
 
-    return DashboardResponse(
+    response = DashboardResponse(
         courses=courses,
         stats=stats,
         recent_activity=recent_activity,
     )
+    await redis_cache.set(dash_cache_key, response.model_dump(mode="json"), ttl=15)
+    return response
 
 
 @router.get("/streak-leaderboard", response_model=StreakLeaderboardResponse)
@@ -376,8 +427,9 @@ async def get_streak_leaderboard(
     current_user: User = Depends(get_current_user),
 ) -> StreakLeaderboardResponse:
     """Return personal UTC+7 learning streak, 7-day calendar, milestones, and student leaderboard."""
+    redis_cache = RedisCache()
     cache_key = f"streak_lb:{scope}:{current_user.id}:{limit}"
-    cached = await cache.get(cache_key)
+    cached = await redis_cache.get(cache_key)
     if cached:
         return StreakLeaderboardResponse(**cached)
 
@@ -466,5 +518,5 @@ async def get_streak_leaderboard(
         milestones=me_metrics["milestones"],
         leaderboard=entries[:limit],
     )
-    await cache.set(cache_key, response.model_dump(mode="json"), ttl=60)
+    await redis_cache.set(cache_key, response.model_dump(mode="json"), ttl=60)
     return response
