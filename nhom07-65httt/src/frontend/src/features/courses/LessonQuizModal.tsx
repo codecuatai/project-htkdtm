@@ -5,9 +5,11 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Flag,
   HelpCircle,
   Play,
   RotateCcw,
+  Save,
   Trophy,
   XCircle,
 } from 'lucide-react'
@@ -34,6 +36,166 @@ interface LessonQuizModalProps {
 }
 
 type ModalView = 'overview' | 'taking' | 'result'
+type QuestionFilter = 'all' | 'unanswered' | 'flagged'
+
+export interface QuizResultSummaryInput {
+  totalQuestions: number
+  answersDetail?: Array<{
+    is_correct: boolean
+    selected_answers?: string[]
+  }> | null
+  score?: number | null
+  passingScore?: number
+  passed?: boolean | null
+}
+
+export interface QuizResultSummary {
+  totalQuestions: number
+  correctCount: number
+  wrongCount: number
+  unansweredCount: number
+  accuracyPercent: number
+  passed: boolean
+  statusLabel: 'Đạt' | 'Cần ôn lại'
+}
+
+export function summarizeQuizResult(input: QuizResultSummaryInput): QuizResultSummary {
+  const safeTotal = Math.max(0, Math.floor(input.totalQuestions))
+  const details = Array.isArray(input.answersDetail) ? input.answersDetail : null
+  const passingScore = input.passingScore ?? 70
+
+  let correctCount = 0
+  let wrongCount = 0
+  let unansweredCount = 0
+  let effectiveTotal = safeTotal
+
+  if (details !== null) {
+    effectiveTotal = Math.max(safeTotal, details.length)
+    for (const item of details) {
+      if (item.is_correct) {
+        correctCount += 1
+      } else if (Array.isArray(item.selected_answers) && item.selected_answers.length === 0) {
+        unansweredCount += 1
+      } else {
+        wrongCount += 1
+      }
+    }
+    unansweredCount += Math.max(0, safeTotal - details.length)
+  } else if (typeof input.score === 'number' && Number.isFinite(input.score) && safeTotal > 0) {
+    const clampedScore = Math.max(0, Math.min(100, input.score))
+    correctCount = Math.round((clampedScore / 100) * safeTotal)
+    wrongCount = Math.max(0, safeTotal - correctCount)
+  } else {
+    unansweredCount = safeTotal
+  }
+
+  const accuracyPercent =
+    details !== null
+      ? effectiveTotal > 0
+        ? Math.round((correctCount / effectiveTotal) * 100)
+        : 0
+      : typeof input.score === 'number' && Number.isFinite(input.score)
+        ? Math.max(0, Math.min(100, Math.round(input.score)))
+        : 0
+
+  const passed =
+    typeof input.passed === 'boolean'
+      ? input.passed
+      : typeof input.score === 'number' && Number.isFinite(input.score)
+        ? input.score >= passingScore
+        : accuracyPercent >= passingScore
+
+  return {
+    totalQuestions: effectiveTotal,
+    correctCount,
+    wrongCount,
+    unansweredCount,
+    accuracyPercent,
+    passed,
+    statusLabel: passed ? 'Đạt' : 'Cần ôn lại',
+  }
+}
+
+export type QuizDraftAnswers = Record<string, string[]>
+
+const QUIZ_DRAFT_STORAGE_PREFIX = 'smartedu_quiz_draft_'
+
+export function getQuizDraftKey(lessonId: string, quizId?: string | null): string {
+  return `${QUIZ_DRAFT_STORAGE_PREFIX}${quizId || 'quiz'}_${lessonId}`
+}
+
+function getDraftStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+function sanitizeDraftAnswers(value: unknown): QuizDraftAnswers {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: QuizDraftAnswers = {}
+  for (const [questionId, answers] of Object.entries(value as Record<string, unknown>)) {
+    if (!Array.isArray(answers)) continue
+    const cleaned = answers.filter((item): item is string => typeof item === 'string')
+    if (cleaned.length > 0) result[questionId] = cleaned
+  }
+  return result
+}
+
+export function saveQuizDraft(
+  lessonId: string,
+  quizId: string | null | undefined,
+  answers: QuizDraftAnswers
+): void {
+  const storage = getDraftStorage()
+  if (!storage || !lessonId) return
+  const cleaned = sanitizeDraftAnswers(answers)
+  try {
+    if (Object.keys(cleaned).length === 0) {
+      storage.removeItem(getQuizDraftKey(lessonId, quizId))
+      return
+    }
+    storage.setItem(
+      getQuizDraftKey(lessonId, quizId),
+      JSON.stringify({ answers: cleaned, updated_at: new Date().toISOString() })
+    )
+  } catch {
+    // Bỏ qua khi localStorage bị khóa hoặc đầy dung lượng
+  }
+}
+
+export function readQuizDraft(
+  lessonId: string,
+  quizId: string | null | undefined
+): QuizDraftAnswers | null {
+  const storage = getDraftStorage()
+  if (!storage || !lessonId) return null
+  try {
+    const raw = storage.getItem(getQuizDraftKey(lessonId, quizId))
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    const answers = sanitizeDraftAnswers(
+      parsed && typeof parsed === 'object' && 'answers' in parsed
+        ? (parsed as { answers: unknown }).answers
+        : null
+    )
+    return Object.keys(answers).length > 0 ? answers : null
+  } catch {
+    return null
+  }
+}
+
+export function clearQuizDraft(lessonId: string, quizId: string | null | undefined): void {
+  const storage = getDraftStorage()
+  if (!storage || !lessonId) return
+  try {
+    storage.removeItem(getQuizDraftKey(lessonId, quizId))
+  } catch {
+    // Bỏ qua khi localStorage bị khóa
+  }
+}
 
 export function LessonQuizModal({
   open,
@@ -56,6 +218,13 @@ export function LessonQuizModal({
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string[]>>({})
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null)
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0)
+
+  // Draft state
+  const [draftRestored, setDraftRestored] = useState(false)
+
+  // Flag & filter state
+  const [flaggedQuestionIds, setFlaggedQuestionIds] = useState<string[]>([])
+  const [questionFilter, setQuestionFilter] = useState<QuestionFilter>('all')
 
   // Result state
   const [lastResult, setLastResult] = useState<QuizAttemptResult | null>(null)
@@ -90,6 +259,7 @@ export function LessonQuizModal({
       setSelectedAnswers({})
       setLastResult(null)
       setCurrentAttempt(null)
+      setDraftRestored(false)
       loadQuizData()
     }
   }, [open, loadQuizData])
@@ -104,6 +274,10 @@ export function LessonQuizModal({
       }))
 
       const res = await quizzesApi.submitAttempt(lessonId, currentAttempt.id, answersPayload)
+      clearQuizDraft(lessonId, quiz?.id)
+      setDraftRestored(false)
+      setFlaggedQuestionIds([])
+      setQuestionFilter('all')
       setLastResult(res.data)
       setView('result')
 
@@ -129,7 +303,13 @@ export function LessonQuizModal({
     } finally {
       setSubmitting(false)
     }
-  }, [currentAttempt, selectedAnswers, lessonId, toast, onQuizCompleted])
+  }, [currentAttempt, selectedAnswers, lessonId, quiz, toast, onQuizCompleted])
+
+  // Persist answers as a local draft while taking the quiz (survives F5)
+  useEffect(() => {
+    if (view !== 'taking' || !quiz) return
+    saveQuizDraft(lessonId, quiz.id, selectedAnswers)
+  }, [view, quiz, lessonId, selectedAnswers])
 
   // Timer countdown
   useEffect(() => {
@@ -148,7 +328,7 @@ export function LessonQuizModal({
   }, [view, timeLeftSeconds, handleSubmitAttempt])
 
   const passingScore = quiz?.passing_score || 70
-  const questions = quiz?.questions || []
+  const questions = useMemo(() => quiz?.questions || [], [quiz])
   const maxAttempts = quiz?.max_attempts || 3
   const attemptsCount = attempts.length
   const canAttempt = attemptsCount < maxAttempts
@@ -164,7 +344,19 @@ export function LessonQuizModal({
     try {
       const res = await quizzesApi.startAttempt(lessonId)
       setCurrentAttempt(res.data)
-      setSelectedAnswers({})
+      const draft = readQuizDraft(lessonId, quiz.id)
+      const validQuestionIds = new Set((quiz.questions || []).map((q) => q.id))
+      const restored: QuizDraftAnswers = {}
+      if (draft) {
+        for (const [questionId, answers] of Object.entries(draft)) {
+          if (validQuestionIds.has(questionId)) restored[questionId] = answers
+        }
+      }
+      const hasRestored = Object.keys(restored).length > 0
+      setSelectedAnswers(restored)
+      setDraftRestored(hasRestored)
+      setFlaggedQuestionIds([])
+      setQuestionFilter('all')
       setActiveQuestionIndex(0)
       if (quiz.duration_mins && quiz.duration_mins > 0) {
         setTimeLeftSeconds(quiz.duration_mins * 60)
@@ -205,6 +397,54 @@ export function LessonQuizModal({
   }
 
   const answeredCount = questions.filter((q) => (selectedAnswers[q.id] || []).length > 0).length
+  const unansweredCount = Math.max(0, questions.length - answeredCount)
+  const flaggedCount = questions.filter((q) => flaggedQuestionIds.includes(q.id)).length
+
+  const filteredQuestionEntries = useMemo(() => {
+    return questions
+      .map((question, index) => ({ question, index }))
+      .filter(({ question }) => {
+        if (questionFilter === 'unanswered') {
+          return (selectedAnswers[question.id] || []).length === 0
+        }
+        if (questionFilter === 'flagged') {
+          return flaggedQuestionIds.includes(question.id)
+        }
+        return true
+      })
+  }, [questions, questionFilter, selectedAnswers, flaggedQuestionIds])
+
+  const resultSummary = useMemo(
+    () =>
+      summarizeQuizResult({
+        totalQuestions: questions.length,
+        answersDetail: lastResult?.answers_detail,
+        score: lastResult?.score,
+        passingScore,
+        passed: lastResult?.passed,
+      }),
+    [lastResult, questions, passingScore]
+  )
+
+  const toggleFlagQuestion = (questionId: string) => {
+    setFlaggedQuestionIds((prev) =>
+      prev.includes(questionId) ? prev.filter((id) => id !== questionId) : [...prev, questionId]
+    )
+  }
+
+  const hasSavedDraft = useMemo(
+    () => (view === 'overview' && quiz ? Boolean(readQuizDraft(lessonId, quiz.id)) : false),
+    [view, quiz, lessonId]
+  )
+
+  const handleResetDraft = () => {
+    clearQuizDraft(lessonId, quiz?.id)
+    setSelectedAnswers({})
+    setDraftRestored(false)
+    setFlaggedQuestionIds([])
+    setQuestionFilter('all')
+    setActiveQuestionIndex(0)
+  }
 
   return (
     <Modal
@@ -303,6 +543,15 @@ export function LessonQuizModal({
                 </div>
               </div>
             </div>
+
+            {hasSavedDraft && canAttempt && questions.length > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground">
+                <Save className="h-4 w-4 shrink-0 text-primary mt-0.5" />
+                <span>
+                  Bạn có bài làm nháp chưa nộp. Đáp án đã chọn sẽ được tự động khôi phục khi bắt đầu làm bài.
+                </span>
+              </div>
+            )}
 
             {/* Attempts History */}
             {attempts.length > 0 && (
@@ -417,37 +666,127 @@ export function LessonQuizModal({
               </div>
             </div>
 
-            {/* Progress bar */}
-            <Progress value={Math.round((answeredCount / Math.max(1, questions.length)) * 100)} />
+            {(draftRestored || answeredCount > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {draftRestored ? (
+                    <Badge variant="info" label="Đã khôi phục bài làm nháp" />
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Save className="h-3.5 w-3.5 text-primary" />
+                      Đáp án đang được tự động lưu nháp
+                    </span>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<RotateCcw className="h-3.5 w-3.5" />}
+                  onClick={handleResetDraft}
+                >
+                  Làm lại từ đầu
+                </Button>
+              </div>
+            )}
 
-            {/* Question Quick Jump Pills */}
-            <div className="flex flex-wrap gap-1.5 py-1">
-              {questions.map((q, idx) => {
-                const isAnswered = (selectedAnswers[q.id] || []).length > 0
-                const isActive = idx === activeQuestionIndex
-                return (
-                  <button
-                    key={q.id}
-                    onClick={() => setActiveQuestionIndex(idx)}
-                    className={cn(
-                      'flex h-7 w-7 items-center justify-center rounded-lg text-xs font-semibold transition-all',
-                      isActive
-                        ? 'bg-primary text-primary-foreground ring-2 ring-primary/30 ring-offset-1'
-                        : isAnswered
-                        ? 'bg-primary/15 text-primary border border-primary/30'
-                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                    )}
+            {/* Progress bar */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-muted-foreground">Tiến độ trả lời</span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {answeredCount} / {questions.length} câu đã chọn
+                </span>
+              </div>
+              <Progress value={Math.round((answeredCount / Math.max(1, questions.length)) * 100)} />
+            </div>
+
+            {/* Question Filter & Legend */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant={questionFilter === 'all' ? 'primary' : 'outline'}
+                    onClick={() => setQuestionFilter('all')}
                   >
-                    {idx + 1}
-                  </button>
-                )
-              })}
+                    Tất cả ({questions.length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={questionFilter === 'unanswered' ? 'primary' : 'outline'}
+                    onClick={() => setQuestionFilter('unanswered')}
+                  >
+                    Chưa làm ({unansweredCount})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={questionFilter === 'flagged' ? 'primary' : 'outline'}
+                    icon={<Flag className="h-3.5 w-3.5" />}
+                    onClick={() => setQuestionFilter('flagged')}
+                  >
+                    Đang gắn cờ ({flaggedCount})
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-primary/20 border border-primary/40" />
+                    Đã làm
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-muted border border-border" />
+                    Chưa làm
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-amber-500/25 border border-amber-500/60" />
+                    Đang gắn cờ
+                  </span>
+                </div>
+              </div>
+
+              {/* Question Quick Jump Pills */}
+              <div className="flex flex-wrap gap-1.5 py-1">
+                {filteredQuestionEntries.length === 0 ? (
+                  <span className="text-xs italic text-muted-foreground">
+                    Không có câu hỏi nào khớp bộ lọc hiện tại.
+                  </span>
+                ) : (
+                  filteredQuestionEntries.map(({ question: q, index: idx }) => {
+                    const isAnswered = (selectedAnswers[q.id] || []).length > 0
+                    const isFlagged = flaggedQuestionIds.includes(q.id)
+                    const isActive = idx === activeQuestionIndex
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => setActiveQuestionIndex(idx)}
+                        aria-label={`Câu ${idx + 1}${isFlagged ? ' (đang gắn cờ)' : ''}${isAnswered ? ' (đã làm)' : ' (chưa làm)'}`}
+                        className={cn(
+                          'relative flex h-7 w-7 items-center justify-center rounded-lg text-xs font-semibold transition-all',
+                          isActive
+                            ? 'bg-primary text-primary-foreground ring-2 ring-primary/30 ring-offset-1'
+                            : isFlagged
+                              ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/50'
+                              : isAnswered
+                                ? 'bg-primary/15 text-primary border border-primary/30'
+                                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                        )}
+                      >
+                        {idx + 1}
+                        {isFlagged && isActive && (
+                          <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-1 ring-background" />
+                        )}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
             </div>
 
             {/* Current Question Body */}
             {questions[activeQuestionIndex] && (
               <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 shadow-xs">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <span className="flex h-6 items-center rounded-md bg-primary/10 px-2 text-[11px] font-bold text-primary">
                       Câu {activeQuestionIndex + 1}
@@ -455,10 +794,32 @@ export function LessonQuizModal({
                     <span className="text-xs text-muted-foreground">
                       {questions[activeQuestionIndex].points} điểm
                     </span>
+                    {questions[activeQuestionIndex].type === 'MULTIPLE_CHOICE' && (
+                      <Badge variant="info" label="Chọn nhiều đáp án" />
+                    )}
                   </div>
-                  {questions[activeQuestionIndex].type === 'MULTIPLE_CHOICE' && (
-                    <Badge variant="info" label="Chọn nhiều đáp án" />
-                  )}
+                  <Button
+                    size="sm"
+                    variant={
+                      flaggedQuestionIds.includes(questions[activeQuestionIndex].id)
+                        ? 'secondary'
+                        : 'outline'
+                    }
+                    icon={
+                      <Flag
+                        className={cn(
+                          'h-3.5 w-3.5',
+                          flaggedQuestionIds.includes(questions[activeQuestionIndex].id) &&
+                            'fill-amber-500 text-amber-600'
+                        )}
+                      />
+                    }
+                    onClick={() => toggleFlagQuestion(questions[activeQuestionIndex].id)}
+                  >
+                    {flaggedQuestionIds.includes(questions[activeQuestionIndex].id)
+                      ? 'Đã gắn cờ'
+                      : 'Gắn cờ xem lại'}
+                  </Button>
                 </div>
 
                 <h3 className="mt-3 text-base font-semibold leading-relaxed text-foreground sm:text-lg">
@@ -542,6 +903,51 @@ export function LessonQuizModal({
         ) : (
           // ================= VIEW: RESULT =================
           <div className="py-6 text-center space-y-6">
+            {/* Result Summary Card */}
+            <div className="mx-auto max-w-xl rounded-2xl border border-border bg-muted/20 p-4 text-left space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Tổng kết kết quả
+                  </span>
+                  <Badge
+                    variant={resultSummary.passed ? 'success' : 'warning'}
+                    label={resultSummary.statusLabel}
+                  />
+                </div>
+                <span className="text-xs font-semibold text-foreground tabular-nums">
+                  Tỷ lệ đúng: {resultSummary.accuracyPercent}%
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                  <div className="text-[11px] text-muted-foreground">Tỷ lệ đúng</div>
+                  <div className="mt-0.5 text-base font-bold text-primary tabular-nums">
+                    {resultSummary.accuracyPercent}%
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                  <div className="text-[11px] text-muted-foreground">Đúng</div>
+                  <div className="mt-0.5 text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {resultSummary.correctCount}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                  <div className="text-[11px] text-muted-foreground">Sai</div>
+                  <div className="mt-0.5 text-base font-bold text-destructive tabular-nums">
+                    {resultSummary.wrongCount}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                  <div className="text-[11px] text-muted-foreground">Bỏ trống</div>
+                  <div className="mt-0.5 text-base font-bold text-muted-foreground tabular-nums">
+                    {resultSummary.unansweredCount}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div
               className={cn(
                 'mx-auto flex h-20 w-20 items-center justify-center rounded-full',
