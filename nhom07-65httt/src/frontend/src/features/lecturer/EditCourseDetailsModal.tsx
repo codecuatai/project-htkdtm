@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Eye, EyeOff } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -98,6 +98,17 @@ export function evaluateCourseReadiness(data: CourseReadinessInput): CourseReadi
   return { score, missingItems }
 }
 
+function formatCoursePrice(rawPrice: string): string {
+  const parsed = Number(rawPrice)
+  if (!Number.isFinite(parsed) || parsed <= 0) return 'Miễn phí'
+  return `${new Intl.NumberFormat('vi-VN').format(parsed)}đ`
+}
+
+function getLevelLabel(levelValue: string): string {
+  const matched = LEVEL_OPTIONS.find((opt) => opt.value === levelValue)
+  return matched ? matched.label : levelValue || 'Cơ bản (Beginner)'
+}
+
 interface EditCourseDetailsModalProps {
   course: Course
   open: boolean
@@ -118,6 +129,7 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
   const [requirements, setRequirements] = useState(course.requirements || '')
   const [learningOutcomes, setLearningOutcomes] = useState(course.learning_outcomes || '')
   const [tags, setTags] = useState(course.tags || '')
+  const [showPreview, setShowPreview] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -304,6 +316,75 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
             </ul>
           )}
         </Card>
+
+        {/* Live Catalog Card Preview Toggle & Card */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              Kiểm tra giao diện hiển thị của khóa học trên danh mục học viên
+            </span>
+            <Button
+              size="sm"
+              variant={showPreview ? 'primary' : 'outline'}
+              icon={showPreview ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              onClick={() => setShowPreview((prev) => !prev)}
+            >
+              {showPreview ? 'Ẩn Xem trước thẻ Catalog' : 'Xem trước thẻ Catalog (Live Preview)'}
+            </Button>
+          </div>
+
+          {showPreview && (
+            <Card
+              variant="elevated"
+              padding="md"
+              className="space-y-3 border-primary/25 bg-surface-elevated"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant="primary" label="Khóa nội bộ SmartEdu" />
+                  <Badge variant="outline" label={getLevelLabel(level)} />
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3.5 w-3.5 text-primary" />
+                  {Number.isFinite(Number(estimatedHours)) && Number(estimatedHours) > 0
+                    ? `${Number(estimatedHours)} giờ`
+                    : 'Chưa rõ thời lượng'}
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-foreground">
+                  {title.trim() || 'Chưa có tên khóa học'}
+                </h4>
+                <p className="line-clamp-2 text-xs text-muted-foreground">
+                  {description.trim() || 'Chưa có mô tả khóa học. Nhập mô tả để học viên hiểu rõ nội dung.'}
+                </p>
+              </div>
+
+              {outputSkills.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {outputSkills.slice(0, 3).map((skill) => (
+                    <Badge key={`preview-${skill}`} variant="success" label={skill} />
+                  ))}
+                  {outputSkills.length > 3 && (
+                    <Badge variant="default" label={`+${outputSkills.length - 3} kỹ năng`} />
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] italic text-muted-foreground">
+                  Chưa chọn kỹ năng đầu ra (tối đa 3 chip hiển thị trên thẻ Catalog).
+                </p>
+              )}
+
+              <div className="flex items-center justify-between border-t border-border pt-2.5 text-xs">
+                <span className="text-muted-foreground">
+                  Ngôn ngữ: <strong className="text-foreground">{language.trim() || 'Tiếng Việt'}</strong>
+                </span>
+                <span className="text-sm font-bold text-primary">{formatCoursePrice(price)}</span>
+              </div>
+            </Card>
+          )}
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
