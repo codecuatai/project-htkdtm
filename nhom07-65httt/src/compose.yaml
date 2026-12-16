@@ -119,7 +119,7 @@ services:
       FACEBOOK_GRAPH_API_VERSION: ${FACEBOOK_GRAPH_API_VERSION:-v27.0}
       SUPERSET_URL: ${SUPERSET_URL:-http://superset:8088}
       SUPERSET_PUBLIC_URL: ${SUPERSET_PUBLIC_URL:-http://localhost:8088}
-      SUPERSET_EMBED_ALLOWED_DOMAINS: ${SUPERSET_EMBED_ALLOWED_DOMAINS:-https://learninghubs.tech,https://www.learninghubs.tech,http://localhost:3000}
+      SUPERSET_EMBED_ALLOWED_DOMAINS: ${SUPERSET_EMBED_ALLOWED_DOMAINS:-https://learninghubs.tech,https://www.learninghubs.tech,http://localhost:3000,http://localhost:13000}
       SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-}
       VNPAY_MERCHANT_ID: ${VNPAY_MERCHANT_ID:-}

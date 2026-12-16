@@ -194,8 +194,8 @@ def _upsert_students(
         registration_key = date_keys.get(_utc(registered_at, "users.created_at").date()) if registered_at else None
         cursor.execute(
             """INSERT INTO analytics.dim_student
-               (student_hash, privacy_cohort, registration_date_key)
-               VALUES (%s, NULL, %s)
+               (student_hash, privacy_cohort, registration_date_key, created_at, updated_at)
+               VALUES (%s, NULL, %s, now(), now())
                ON CONFLICT (student_hash) DO UPDATE SET
                  registration_date_key = COALESCE(EXCLUDED.registration_date_key,
                                                    analytics.dim_student.registration_date_key),
@@ -208,8 +208,8 @@ def _upsert_students(
         registration_key = date_keys.get(_utc(registered_at, "learner created_at").date()) if registered_at else None
         cursor.execute(
             """INSERT INTO analytics.dim_student
-               (student_hash, privacy_cohort, registration_date_key)
-               VALUES (%s, NULL, %s)
+               (student_hash, privacy_cohort, registration_date_key, created_at, updated_at)
+               VALUES (%s, NULL, %s, now(), now())
                ON CONFLICT (student_hash) DO UPDATE SET
                  registration_date_key = COALESCE(EXCLUDED.registration_date_key,
                                                    analytics.dim_student.registration_date_key),
@@ -243,6 +243,7 @@ def _load_and_upsert(cursor: Any, *, environment: str, hash_secret: str) -> dict
         """SELECT id, student_id, course_id, amount_vnd, payment_method,
                   payment_status, paid_at
              FROM payments WHERE lower(payment_status) = ANY(%s)
+                  AND amount_vnd > 0
                   AND paid_at IS NOT NULL ORDER BY id""",
         (list(_PAID_STATUSES),),
     )
