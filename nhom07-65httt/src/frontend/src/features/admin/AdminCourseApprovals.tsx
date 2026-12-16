@@ -3,8 +3,11 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  BookOpen,
   CheckCircle2,
   Clock,
+  Eye,
+  Layers,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -21,16 +24,24 @@ import { Modal } from '../../components/ui/Modal'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { Textarea } from '../../components/ui/Textarea'
 import { cn } from '../../utils/cn'
+import {
+  readCourseSmartEduMeta,
+  type SmartEduCourseMetadata,
+} from '../lecturer/EditCourseDetailsModal'
 
 type ApprovalStatus = 'draft' | 'pending_review' | 'published' | 'rejected'
 
 interface ApprovalCourseItem {
   id: string
   title: string
+  description?: string | null
   lecturer_name: string
   price: number
   level: string
   status: ApprovalStatus
+  skills?: string[]
+  sections_count?: number
+  lessons_count?: number
   reviewed_by: string | null
   reviewed_at: string | null
   rejection_reason: string | null
@@ -45,7 +56,8 @@ export function AdminCourseApprovals() {
   const [loading, setLoading] = useState(true)
   const [processingId, setProcessingId] = useState<string | null>(null)
 
-  // Reject modal state
+  // Preview & Reject modal state
+  const [previewTarget, setPreviewTarget] = useState<ApprovalCourseItem | null>(null)
   const [rejectTarget, setRejectTarget] = useState<ApprovalCourseItem | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 
@@ -98,12 +110,20 @@ export function AdminCourseApprovals() {
     [items]
   )
 
+  const previewMeta: SmartEduCourseMetadata | null = useMemo(
+    () => (previewTarget ? readCourseSmartEduMeta(previewTarget.id) : null),
+    [previewTarget]
+  )
+
   const handleApprove = async (item: ApprovalCourseItem) => {
     if (item.status !== 'pending_review') return
     setProcessingId(item.id)
     try {
       await api.post(`/admin/courses/${item.id}/approve`)
       await loadApprovals()
+      if (previewTarget?.id === item.id) {
+        setPreviewTarget(null)
+      }
       toasts.add({ type: 'success', title: `Đã duyệt mở bán khóa "${item.title}"` })
     } catch (error) {
       const apiError = error as { response?: { data?: { detail?: string } } }
@@ -344,6 +364,14 @@ export function AdminCourseApprovals() {
 
                 {/* Approve / Reject Actions */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={<Eye className="h-4 w-4" />}
+                    onClick={() => setPreviewTarget(item)}
+                  >
+                    Xem chi tiết
+                  </Button>
                   {item.status === 'pending_review' && (
                     <Button
                       size="sm"
@@ -380,6 +408,170 @@ export function AdminCourseApprovals() {
           ))}
         </div>
       )}
+
+      {/* Course Detail Preview Modal */}
+      <Modal
+        open={Boolean(previewTarget)}
+        onClose={() => setPreviewTarget(null)}
+        size="xl"
+        title={previewTarget?.title || 'Chi tiết khóa học'}
+        description="Xem trước đầy đủ thông tin khóa học và metadata SmartEdu trước khi duyệt"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPreviewTarget(null)}>
+              Đóng
+            </Button>
+            {previewTarget?.status === 'pending_review' && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={processingId === previewTarget.id}
+                  icon={<XCircle className="h-4 w-4 text-destructive" />}
+                  onClick={() => {
+                    const target = previewTarget
+                    setPreviewTarget(null)
+                    setRejectTarget(target)
+                    setRejectReason('')
+                  }}
+                >
+                  Từ chối
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={processingId === previewTarget.id}
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                  onClick={() => handleApprove(previewTarget)}
+                >
+                  Duyệt mở bán
+                </Button>
+              </>
+            )}
+          </>
+        }
+      >
+        {previewTarget && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {previewTarget.status === 'published' && <Badge variant="success" label="Đã duyệt mở bán" />}
+              {previewTarget.status === 'pending_review' && <Badge variant="warning" label="Chờ duyệt" />}
+              {previewTarget.status === 'draft' && <Badge variant="default" label="Chưa gửi duyệt" />}
+              {previewTarget.status === 'rejected' && <Badge variant="error" label="Đã từ chối" />}
+              <span className="text-muted-foreground">
+                Người duyệt: <strong className="text-foreground">{previewTarget.reviewed_by || 'Chưa duyệt'}</strong>
+              </span>
+              <span className="text-muted-foreground">
+                Thời điểm: <strong className="text-foreground">{formatTime(previewTarget.reviewed_at || previewTarget.submitted_at)}</strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-border bg-muted/30 p-3">
+                <p className="text-[11px] text-muted-foreground">Giảng viên</p>
+                <p className="mt-1 font-semibold text-foreground">{previewTarget.lecturer_name}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/30 p-3">
+                <p className="text-[11px] text-muted-foreground">Học phí</p>
+                <p className="mt-1 font-semibold text-primary">{formatPrice(previewTarget.price)}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/30 p-3">
+                <p className="text-[11px] text-muted-foreground">Cấp độ</p>
+                <p className="mt-1 font-semibold capitalize text-foreground">
+                  {previewMeta?.level || previewTarget.level}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/30 p-3">
+                <p className="text-[11px] text-muted-foreground">Số bài học</p>
+                <p className="mt-1 font-semibold text-foreground">
+                  {previewTarget.lessons_count ?? 0} bài học
+                  {previewTarget.sections_count != null ? ` (${previewTarget.sections_count} chương)` : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                <BookOpen className="h-3.5 w-3.5 text-primary" />
+                Mô tả khóa học
+              </h3>
+              <p className="rounded-xl border border-border bg-background p-3 text-sm leading-relaxed text-foreground">
+                {previewTarget.description?.trim() || 'Chưa có mô tả chi tiết cho khóa học này.'}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <Layers className="h-3.5 w-3.5 text-primary" />
+                  Metadata kỹ năng SmartEdu
+                </h3>
+                {previewMeta && (
+                  <span className="text-[11px] text-muted-foreground">
+                    Thời lượng dự kiến: <strong className="text-foreground">{previewMeta.estimated_hours} giờ</strong>
+                  </span>
+                )}
+              </div>
+
+              {previewMeta ? (
+                <div className="space-y-2.5">
+                  <div>
+                    <p className="mb-1 text-[11px] font-medium text-muted-foreground">Kỹ năng đầu vào</p>
+                    {previewMeta.input_skills.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {previewMeta.input_skills.map((skill) => (
+                          <Badge key={skill} variant="outline" label={skill} />
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">Chưa khai báo</span>
+                    )}
+                  </div>
+                  <div>
+                    <p className="mb-1 text-[11px] font-medium text-muted-foreground">Kỹ năng đầu ra</p>
+                    {previewMeta.output_skills.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {previewMeta.output_skills.map((skill) => (
+                          <Badge key={skill} variant="primary" label={skill} />
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">Chưa khai báo</span>
+                    )}
+                  </div>
+                  {previewMeta.prerequisites && (
+                    <div>
+                      <p className="mb-0.5 text-[11px] font-medium text-muted-foreground">Kiến thức tiên quyết</p>
+                      <p className="text-foreground">{previewMeta.prerequisites}</p>
+                    </div>
+                  )}
+                </div>
+              ) : previewTarget.skills && previewTarget.skills.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {previewTarget.skills.map((skill) => (
+                      <Badge key={skill} variant="primary" label={skill} />
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Chưa cấu hình metadata kỹ năng SmartEdu mở rộng (đầu vào/đầu ra, thời lượng).
+                  </p>
+                </div>
+              ) : (
+                <p className="text-muted-foreground">
+                  Chưa có metadata kỹ năng SmartEdu cho khóa học này.
+                </p>
+              )}
+            </div>
+
+            {previewTarget.rejection_reason && (
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <strong>Lý do từ chối:</strong> {previewTarget.rejection_reason}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Reject Reason Modal */}
       <Modal
