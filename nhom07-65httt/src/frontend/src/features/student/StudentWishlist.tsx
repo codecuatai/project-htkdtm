@@ -13,6 +13,10 @@ import {
   RotateCcw,
   X,
   Wallet,
+  Copy,
+  Check,
+  StickyNote,
+  Pencil,
 } from 'lucide-react'
 import { wishlistApi, type WishlistItem } from '../../services/api'
 import { Badge } from '../../components/ui/Badge'
@@ -116,12 +120,100 @@ export function filterAndSortWishlist(
   })
 }
 
+export const WISHLIST_NOTES_STORAGE_KEY = 'smartedu_wishlist_notes'
+
+export function readWishlistNotes(): Record<string, string> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(WISHLIST_NOTES_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {}
+    }
+    const clean: Record<string, string> = {}
+    for (const [key, val] of Object.entries(parsed)) {
+      const cleanKey = key.trim()
+      if (cleanKey && typeof val === 'string') {
+        const cleanVal = val.trim()
+        if (cleanVal) {
+          clean[cleanKey] = cleanVal
+        }
+      }
+    }
+    return clean
+  } catch {
+    return {}
+  }
+}
+
+export function saveWishlistNote(
+  courseId: string,
+  note: string,
+  currentNotes?: Record<string, string>
+): Record<string, string> {
+  const base = currentNotes ? { ...currentNotes } : readWishlistNotes()
+  const cleanId = courseId.trim()
+  if (!cleanId) return base
+
+  const cleanNote = note.trim()
+  if (cleanNote) {
+    base[cleanId] = cleanNote
+  } else {
+    delete base[cleanId]
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(WISHLIST_NOTES_STORAGE_KEY, JSON.stringify(base))
+    } catch {
+      // ignore storage quota/private mode errors
+    }
+  }
+  return base
+}
+
+export function formatWishlistShareText(
+  items: WishlistItem[],
+  notes: Record<string, string> = {}
+): string {
+  if (!Array.isArray(items) || items.length === 0) {
+    return 'Danh sách khóa học yêu thích SmartEdu hiện đang trống.'
+  }
+
+  const summary = calculateWishlistSummary(items)
+  const formatVnd = (value: number) => `${new Intl.NumberFormat('vi-VN').format(value)}đ`
+
+  const lines: string[] = [
+    `Danh sách khóa học yêu thích SmartEdu (${summary.totalCount} khóa)`,
+    `Tổng ngân sách dự kiến: ${summary.totalBudget === 0 ? '0đ' : formatVnd(summary.totalBudget)}`,
+    '',
+  ]
+
+  items.forEach((item, idx) => {
+    const price = normalizeCoursePrice(item?.course_price)
+    const priceLabel = price === 0 ? 'Miễn phí' : formatVnd(price)
+    const title = item?.course_title?.trim() || 'Khóa học'
+    lines.push(`${idx + 1}. ${title} — ${priceLabel}`)
+    const note = item?.course_id ? notes[item.course_id]?.trim() : ''
+    if (note) {
+      lines.push(`   Ghi chú: ${note}`)
+    }
+  })
+
+  return lines.join('\n')
+}
+
 export function StudentWishlist() {
   const [items, setItems] = useState<WishlistItem[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [priceFilter, setPriceFilter] = useState<WishlistPriceFilter>('all')
   const [sortBy, setSortBy] = useState<WishlistSortOption>('default')
+  const [notes, setNotes] = useState<Record<string, string>>(() => readWishlistNotes())
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null)
+  const [draftNote, setDraftNote] = useState('')
+  const [copiedList, setCopiedList] = useState(false)
   const router = useRouter()
 
   useEffect(() => {
@@ -178,6 +270,35 @@ export function StudentWishlist() {
     setSortBy('default')
   }
 
+  const startEditingNote = (courseId: string) => {
+    setEditingCourseId(courseId)
+    setDraftNote(notes[courseId] ?? '')
+  }
+
+  const commitNote = (courseId: string) => {
+    setNotes((prev) => saveWishlistNote(courseId, draftNote, prev))
+    setEditingCourseId(null)
+    setDraftNote('')
+  }
+
+  const cancelEditingNote = () => {
+    setEditingCourseId(null)
+    setDraftNote('')
+  }
+
+  const handleCopyWishlist = async () => {
+    const text = formatWishlistShareText(filteredItems, notes)
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      }
+      setCopiedList(true)
+      window.setTimeout(() => setCopiedList(false), 2000)
+    } catch {
+      setCopiedList(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="space-y-6 animate-fade-in font-body">
@@ -222,15 +343,26 @@ export function StudentWishlist() {
         </div>
 
         {items.length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push('/app/student/browse')}
-            iconRight={<Compass className="h-4 w-4" />}
-            className="rounded-xl border-border/70 text-xs"
-          >
-            Khám phá thêm
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleCopyWishlist()}
+              icon={copiedList ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+              className="rounded-xl border-border/70 text-xs"
+            >
+              {copiedList ? 'Đã sao chép' : 'Sao chép danh sách'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => router.push('/app/student/browse')}
+              iconRight={<Compass className="h-4 w-4" />}
+              className="rounded-xl border-border/70 text-xs"
+            >
+              Khám phá thêm
+            </Button>
+          </div>
         )}
       </div>
 
@@ -421,14 +553,69 @@ export function StudentWishlist() {
                   </div>
                 </Link>
 
-                {/* Info */}
-                <div className="p-4 space-y-1.5">
+                {/* Info & Personal Note */}
+                <div className="p-4 space-y-2.5">
                   <Link
                     href={`/app/student/courses/${item.course_id}`}
                     className="font-bold text-sm text-foreground hover:text-primary transition-colors line-clamp-2 leading-snug block"
                   >
                     {item.course_title || 'Khóa học'}
                   </Link>
+
+                  {editingCourseId === item.course_id ? (
+                    <div className="space-y-2 pt-1">
+                      <input
+                        type="text"
+                        value={draftNote}
+                        onChange={(e) => setDraftNote(e.target.value)}
+                        placeholder="VD: Học sau kỳ thi..."
+                        maxLength={120}
+                        aria-label="Ghi chú mục tiêu cá nhân"
+                        className="w-full h-8 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      />
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={cancelEditingNote}
+                          className="px-2 py-1 rounded-md text-2xs font-semibold text-muted-foreground hover:bg-muted"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => commitNote(item.course_id)}
+                          className="px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-2xs font-semibold hover:opacity-95"
+                        >
+                          Lưu
+                        </button>
+                      </div>
+                    </div>
+                  ) : notes[item.course_id] ? (
+                    <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-xs text-foreground/90 flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <StickyNote className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span className="break-words">{notes[item.course_id]}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => startEditingNote(item.course_id)}
+                        aria-label="Sửa ghi chú cá nhân"
+                        title="Sửa ghi chú"
+                        className="text-muted-foreground hover:text-foreground shrink-0 p-0.5"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startEditingNote(item.course_id)}
+                      className="inline-flex items-center gap-1 text-2xs font-medium text-muted-foreground hover:text-primary transition-colors"
+                    >
+                      <StickyNote className="h-3 w-3" />
+                      <span>Thêm ghi chú mục tiêu</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
