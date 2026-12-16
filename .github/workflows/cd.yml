@@ -203,7 +203,7 @@ jobs:
       - name: Configure persistent Superset metadata and secure embedding
         run: |
           set -euo pipefail
-          SUPERSET_URL="$(heroku apps:info --json --app "$HEROKU_APP_SUPERSET" | python3 -c 'import json, sys; print(json.load(sys.stdin)["web_url"].rstrip("/"))')"
+          SUPERSET_URL="$(heroku apps:info --json --app "$HEROKU_APP_SUPERSET" | python3 -c 'import json, sys; d = json.load(sys.stdin); print((d.get("app") or d)["web_url"].rstrip("/"))')"
           echo "::add-mask::$SUPERSET_SECRET_KEY"
           echo "::add-mask::$SUPERSET_ADMIN_PASSWORD"
           heroku stack:set container --app "$HEROKU_APP_SUPERSET"
