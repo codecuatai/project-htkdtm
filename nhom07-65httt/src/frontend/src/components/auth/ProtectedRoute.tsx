@@ -9,6 +9,25 @@ interface ProtectedRouteProps {
   allowedRoles?: string[]
 }
 
+export type RouteAccessDecision =
+  | 'loading'
+  | 'allow'
+  | 'redirect_login'
+  | 'redirect_unauthorized'
+
+export interface RouteAccessInput {
+  isAuthenticated: boolean
+  isLoading: boolean
+  userRole?: string | null
+  allowedRoles?: string[]
+  currentPath?: string | null
+}
+
+export interface RouteAccessResult {
+  decision: RouteAccessDecision
+  redirectTo: string | null
+}
+
 /** Chuẩn hóa tên vai trò giữa Backend SmartEdu (STUDENT/INSTRUCTOR/ADMIN/STAFF) và FE cũ */
 export function normalizeRole(role?: string | null): string {
   const normalized = role?.trim().toLowerCase() ?? ''
@@ -16,11 +35,80 @@ export function normalizeRole(role?: string | null): string {
   return normalized
 }
 
-function isRoleAllowed(userRole?: string | null, allowedRoles?: string[]): boolean {
-  if (!allowedRoles || allowedRoles.length === 0) return true
-  const current = normalizeRole(userRole)
-  if (!current) return false
-  return allowedRoles.map((r) => normalizeRole(r)).includes(current)
+export function getDefaultDashboardByRole(role?: string | null): string {
+  const normalized = normalizeRole(role)
+  if (normalized === 'admin' || normalized === 'staff') {
+    return '/app/admin'
+  }
+  if (normalized === 'lecturer') {
+    return '/app/lecturer/dashboard'
+  }
+  if (normalized === 'student') {
+    return '/app/student/dashboard'
+  }
+  return '/login'
+}
+
+function sanitizeInternalPath(path?: string | null): string | null {
+  const trimmed = path?.trim() ?? ''
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return null
+  }
+  return trimmed
+}
+
+export function evaluateRouteAccess(input: RouteAccessInput): RouteAccessResult {
+  if (input.isLoading) {
+    return { decision: 'loading', redirectTo: null }
+  }
+
+  const safePath = sanitizeInternalPath(input.currentPath)
+
+  if (!input.isAuthenticated) {
+    const redirectTo =
+      safePath && !safePath.startsWith('/login')
+        ? `/login?redirect=${encodeURIComponent(safePath)}`
+        : '/login'
+    return { decision: 'redirect_login', redirectTo }
+  }
+
+  const normalizedAllowed = Array.from(
+    new Set((input.allowedRoles ?? []).map((r) => normalizeRole(r)).filter(Boolean))
+  )
+
+  if (normalizedAllowed.length === 0) {
+    return { decision: 'allow', redirectTo: null }
+  }
+
+  const currentRole = normalizeRole(input.userRole)
+  if (!currentRole || !normalizedAllowed.includes(currentRole)) {
+    const params = new URLSearchParams()
+    if (safePath && !safePath.startsWith('/unauthorized')) {
+      params.set('from', safePath)
+    }
+    params.set('required', normalizedAllowed.join(','))
+    return {
+      decision: 'redirect_unauthorized',
+      redirectTo: `/unauthorized?${params.toString()}`,
+    }
+  }
+
+  return { decision: 'allow', redirectTo: null }
+}
+
+function RouteGuardLoading({ message }: { message: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex h-screen w-screen items-center justify-center bg-background"
+    >
+      <div className="flex flex-col items-center gap-3">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        <p className="text-xs text-muted-foreground animate-pulse">{message}</p>
+      </div>
+    </div>
+  )
 }
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
@@ -30,28 +118,29 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   const router = useRouter()
   const pathname = usePathname()
 
-  const roleAllowed = isRoleAllowed(user?.role, allowedRoles)
+  const { decision, redirectTo } = evaluateRouteAccess({
+    isAuthenticated: Boolean(isAuthenticated && user),
+    isLoading: isLoadingUser,
+    userRole: user?.role,
+    allowedRoles,
+    currentPath: pathname,
+  })
 
   useEffect(() => {
-    if (isLoadingUser) return
-    if (!isAuthenticated || !user) {
-      const fromQuery = pathname ? `?from=${encodeURIComponent(pathname)}` : ''
-      router.replace(`/welcome${fromQuery}`)
-      return
+    if ((decision === 'redirect_login' || decision === 'redirect_unauthorized') && redirectTo) {
+      router.replace(redirectTo)
     }
-    if (!roleAllowed) {
-      router.replace('/unauthorized')
-    }
-  }, [isLoadingUser, isAuthenticated, user, roleAllowed, router, pathname])
+  }, [decision, redirectTo, router])
 
-  if (isLoadingUser || !isAuthenticated || !user || !roleAllowed) {
+  if (decision !== 'allow') {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="text-xs text-muted-foreground animate-pulse">Đang kiểm tra quyền truy cập...</p>
-        </div>
-      </div>
+      <RouteGuardLoading
+        message={
+          decision === 'loading'
+            ? 'Đang kiểm tra quyền truy cập...'
+            : 'Đang chuyển hướng đến trang phù hợp...'
+        }
+      />
     )
   }
 
@@ -65,30 +154,29 @@ export function RoleRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const router = useRouter()
   const pathname = usePathname()
 
-  const isAuthorized = Boolean(
-    isAuthenticated && user && isRoleAllowed(user.role, allowedRoles)
-  )
+  const { decision, redirectTo } = evaluateRouteAccess({
+    isAuthenticated: Boolean(isAuthenticated && user),
+    isLoading: isLoadingUser,
+    userRole: user?.role,
+    allowedRoles,
+    currentPath: pathname,
+  })
 
   useEffect(() => {
-    if (isLoadingUser) return
-    if (!isAuthenticated || !user) {
-      const fromQuery = pathname ? `?from=${encodeURIComponent(pathname)}` : ''
-      router.replace(`/welcome${fromQuery}`)
-      return
+    if ((decision === 'redirect_login' || decision === 'redirect_unauthorized') && redirectTo) {
+      router.replace(redirectTo)
     }
-    if (!isAuthorized) {
-      router.replace('/unauthorized')
-    }
-  }, [isLoadingUser, isAuthenticated, user, isAuthorized, router, pathname])
+  }, [decision, redirectTo, router])
 
-  if (isLoadingUser || !isAuthenticated || !user || !isAuthorized) {
+  if (decision !== 'allow') {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          <p className="text-xs text-muted-foreground animate-pulse">Đang tải không gian làm việc...</p>
-        </div>
-      </div>
+      <RouteGuardLoading
+        message={
+          decision === 'loading'
+            ? 'Đang tải không gian làm việc...'
+            : 'Đang chuyển hướng đến trang phù hợp...'
+        }
+      />
     )
   }
 
