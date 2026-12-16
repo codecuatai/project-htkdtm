@@ -1,38 +1,46 @@
 'use client'
 
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
   ArrowRight,
   Brain,
+  Check,
   CheckCircle2,
   ExternalLink,
   Info,
   RefreshCw,
+  RotateCcw,
+  Scale,
+  Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Trash2,
   UserCheck,
+  X,
 } from 'lucide-react'
 import api, { coursesApi, type Course } from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
+import { Modal } from '../../components/ui/Modal'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
 import { normalizeCourseMeta } from '../courses/courseMeta'
 
-type ModelVersion = 'M0' | 'M1' | 'M2'
+export type ModelVersion = 'M0' | 'M1' | 'M2'
 
-interface ComponentScores {
+export interface ComponentScores {
   S: number // Semantic match (0-100)
   G: number // Skill gap coverage (0-100)
   L: number // Level fit (0-100)
 }
 
-interface RecommendationItem {
+export interface RecommendationItem {
   rank: number
   course_id: string
   title: string
@@ -47,6 +55,134 @@ interface RecommendationItem {
   skills_to_gain: string[]
   reasons: string[]
   model_version: ModelVersion
+}
+
+export type RecommendationSortOption = 'match-desc' | 'default' | 'title-asc' | 'price-asc'
+
+export interface RecommendationFilterOptions {
+  query?: string
+  minMatchScore?: number
+  sortBy?: RecommendationSortOption
+}
+
+export function filterAndSortRecommendations(
+  items: RecommendationItem[],
+  options: RecommendationFilterOptions = {}
+): RecommendationItem[] {
+  if (!Array.isArray(items) || items.length === 0) return []
+
+  const normalizedQuery = (options.query ?? '').trim().toLowerCase()
+  const minScore =
+    typeof options.minMatchScore === 'number' && Number.isFinite(options.minMatchScore)
+      ? options.minMatchScore
+      : 0
+  const sortBy: RecommendationSortOption = options.sortBy ?? 'match-desc'
+
+  const filtered = items.filter((item) => {
+    const score = typeof item?.match_score === 'number' && Number.isFinite(item.match_score)
+      ? item.match_score
+      : 0
+    if (score < minScore) return false
+
+    if (!normalizedQuery) return true
+
+    const skills = Array.isArray(item.skills_to_gain) ? item.skills_to_gain.join(' ') : ''
+    const reasons = Array.isArray(item.reasons) ? item.reasons.join(' ') : ''
+    const haystack = [
+      item.title ?? '',
+      item.description ?? '',
+      item.source_name ?? '',
+      item.level_label ?? '',
+      skills,
+      reasons,
+    ]
+      .join(' ')
+      .toLowerCase()
+
+    return haystack.includes(normalizedQuery)
+  })
+
+  return [...filtered].sort((a, b) => {
+    const scoreA = typeof a.match_score === 'number' && Number.isFinite(a.match_score) ? a.match_score : 0
+    const scoreB = typeof b.match_score === 'number' && Number.isFinite(b.match_score) ? b.match_score : 0
+    const rankA = typeof a.rank === 'number' && Number.isFinite(a.rank) ? a.rank : Number.MAX_SAFE_INTEGER
+    const rankB = typeof b.rank === 'number' && Number.isFinite(b.rank) ? b.rank : Number.MAX_SAFE_INTEGER
+
+    if (sortBy === 'default') {
+      if (rankA !== rankB) return rankA - rankB
+      return scoreB - scoreA
+    }
+    if (sortBy === 'title-asc') {
+      return (a.title ?? '').localeCompare(b.title ?? '', 'vi')
+    }
+    if (sortBy === 'price-asc') {
+      const priceA = typeof a.price === 'number' && Number.isFinite(a.price) ? a.price : 0
+      const priceB = typeof b.price === 'number' && Number.isFinite(b.price) ? b.price : 0
+      if (priceA !== priceB) return priceA - priceB
+      return scoreB - scoreA
+    }
+    if (scoreB !== scoreA) return scoreB - scoreA
+    return rankA - rankB
+  })
+}
+
+export type MatchFitTier = 'high' | 'medium' | 'reference'
+
+export interface MatchFitClassification {
+  tier: MatchFitTier
+  label: 'Rất phù hợp' | 'Phù hợp' | 'Tham khảo'
+  badgeVariant: 'success' | 'primary' | 'warning'
+  summary: string
+}
+
+export function classifyRecommendationFit(
+  item: Partial<Pick<RecommendationItem, 'match_score' | 'reasons' | 'skills_to_gain' | 'scores'>>
+): MatchFitClassification {
+  const score =
+    typeof item?.match_score === 'number' && Number.isFinite(item.match_score)
+      ? item.match_score
+      : 0
+
+  let tier: MatchFitTier = 'reference'
+  let label: MatchFitClassification['label'] = 'Tham khảo'
+  let badgeVariant: MatchFitClassification['badgeVariant'] = 'warning'
+
+  if (score >= 80) {
+    tier = 'high'
+    label = 'Rất phù hợp'
+    badgeVariant = 'success'
+  } else if (score >= 65) {
+    tier = 'medium'
+    label = 'Phù hợp'
+    badgeVariant = 'primary'
+  }
+
+  const firstReason = Array.isArray(item?.reasons)
+    ? item.reasons.find((r) => typeof r === 'string' && r.trim().length > 0)?.trim()
+    : undefined
+
+  let summary = firstReason ?? ''
+  if (!summary) {
+    const skills = Array.isArray(item?.skills_to_gain)
+      ? item.skills_to_gain.filter((s) => typeof s === 'string' && s.trim().length > 0)
+      : []
+    if (skills.length > 0) {
+      summary = `Bổ sung ${skills.slice(0, 2).join(', ')} phù hợp mục tiêu kỹ năng.`
+    } else if (tier === 'high') {
+      summary = 'Độ khớp cao với hồ sơ kỹ năng và mục tiêu hiện tại.'
+    } else if (tier === 'medium') {
+      summary = 'Phù hợp để mở rộng năng lực theo lộ trình đề xuất.'
+    } else {
+      summary = 'Khóa học tham khảo giúp mở rộng thêm nền tảng liên quan.'
+    }
+  }
+
+  return {
+    tier,
+    label,
+    badgeVariant,
+    summary,
+  }
 }
 
 interface SavedLearningProfile {
@@ -178,6 +314,11 @@ export function AiRecommendations() {
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isFallbackMode, setIsFallbackMode] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [minMatchScore, setMinMatchScore] = useState<number>(0)
+  const [sortBy, setSortBy] = useState<RecommendationSortOption>('match-desc')
+  const [compareIds, setCompareIds] = useState<string[]>([])
+  const [compareOpen, setCompareOpen] = useState(false)
 
   const loadRecommendations = useCallback(async (selectedModel: ModelVersion) => {
     setLoading(true)
@@ -225,11 +366,58 @@ export function AiRecommendations() {
     } finally {
       setLoading(false)
     }
-  }, [user?.id])
+  }, [user])
 
   useEffect(() => {
     loadRecommendations(modelVersion)
   }, [modelVersion, loadRecommendations])
+
+  const filteredItems = useMemo(
+    () =>
+      filterAndSortRecommendations(items, {
+        query: searchQuery,
+        minMatchScore,
+        sortBy,
+      }),
+    [items, searchQuery, minMatchScore, sortBy]
+  )
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 || minMatchScore > 0 || sortBy !== 'match-desc'
+
+  const resetFilters = () => {
+    setSearchQuery('')
+    setMinMatchScore(0)
+    setSortBy('match-desc')
+  }
+
+  const compareItems = useMemo(
+    () => items.filter((item) => compareIds.includes(item.course_id)),
+    [items, compareIds]
+  )
+
+  const toggleCompare = (courseId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(courseId)) {
+        return prev.filter((id) => id !== courseId)
+      }
+      if (prev.length >= 3) return prev
+      return [...prev, courseId]
+    })
+  }
+
+  const removeCompare = (courseId: string) => {
+    setCompareIds((prev) => {
+      const next = prev.filter((id) => id !== courseId)
+      if (next.length === 0) setCompareOpen(false)
+      return next
+    })
+  }
+
+  const clearCompare = () => {
+    setCompareIds([])
+    setCompareOpen(false)
+  }
 
   const formatPrice = (price: number) => new Intl.NumberFormat('vi-VN').format(price)
 
@@ -359,12 +547,124 @@ export function AiRecommendations() {
           </div>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {items.map((item) => (
+        <div className="space-y-4">
+          {/* Filter & Sort Toolbar */}
+          <Card padding="responsive" className="space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm khóa học theo tên, kỹ năng, nguồn..."
+                  aria-label="Tìm kiếm khóa học gợi ý"
+                  className="w-full h-9 pl-9 pr-8 rounded-xl border border-border bg-background text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                  <span>Độ khớp:</span>
+                  <select
+                    value={minMatchScore}
+                    onChange={(e) => setMinMatchScore(Number(e.target.value))}
+                    aria-label="Lọc theo độ khớp AI tối thiểu"
+                    className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  >
+                    <option value={0}>Tất cả mức khớp</option>
+                    <option value={60}>Từ 60% trở lên</option>
+                    <option value={75}>Từ 75% trở lên</option>
+                    <option value={85}>Từ 85% trở lên</option>
+                  </select>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span>Sắp xếp:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as RecommendationSortOption)}
+                    aria-label="Sắp xếp danh sách gợi ý"
+                    className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  >
+                    <option value="match-desc">Độ khớp cao nhất</option>
+                    <option value="default">Thứ tự mặc định AI</option>
+                    <option value="title-asc">Tên khóa học (A–Z)</option>
+                    <option value="price-asc">Học phí thấp đến cao</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+              <div className="flex items-center gap-2">
+                <Badge
+                  variant="primary"
+                  label={`Hiển thị ${filteredItems.length} / ${items.length} gợi ý`}
+                />
+                {hasActiveFilters && (
+                  <span className="text-xs text-muted-foreground">
+                    Đang áp dụng bộ lọc tùy chỉnh
+                  </span>
+                )}
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={resetFilters}
+                disabled={!hasActiveFilters}
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+              >
+                Đặt lại bộ lọc
+              </Button>
+            </div>
+          </Card>
+
+          {filteredItems.length === 0 ? (
+            <Card padding="responsive" className="text-center py-10 space-y-3">
+              <Search className="h-9 w-9 text-muted-foreground mx-auto" />
+              <h3 className="text-base font-bold text-foreground">
+                Không có khóa học gợi ý nào khớp bộ lọc
+              </h3>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                Hãy thử giảm ngưỡng độ khớp tối thiểu hoặc xóa từ khóa tìm kiếm để xem lại toàn bộ {items.length} gợi ý.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={resetFilters}
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+              >
+                Đặt lại bộ lọc
+              </Button>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {filteredItems.map((item) => {
+                const fit = classifyRecommendationFit(item)
+                const isSelectedForCompare = compareIds.includes(item.course_id)
+                const compareLimitReached = compareItems.length >= 3 && !isSelectedForCompare
+
+                return (
             <Card
               key={item.course_id}
               padding="responsive"
-              className="flex flex-col justify-between space-y-4 hover:border-primary/40 transition-all"
+              className={cn(
+                'flex flex-col justify-between space-y-4 hover:border-primary/40 transition-all',
+                isSelectedForCompare && 'border-primary/60 ring-1 ring-primary/30'
+              )}
             >
               <div className="space-y-3.5">
                 {/* Top Row: Rank + Badges + Match Score */}
@@ -373,6 +673,7 @@ export function AiRecommendations() {
                     <span className="inline-flex items-center justify-center h-7 px-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-extrabold">
                       #{item.rank}
                     </span>
+                    <Badge variant={fit.badgeVariant} label={fit.label} dot />
                     <Badge variant="primary" label={`Model: ${item.model_version}`} />
                     {item.is_external ? (
                       <Badge variant="warning" label="Tham khảo ngoài" />
@@ -401,6 +702,15 @@ export function AiRecommendations() {
                       {item.description}
                     </p>
                   )}
+                </div>
+
+                {/* Short AI Fit Summary */}
+                <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-foreground/90 flex items-start gap-2">
+                  <Sparkles className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    <span className="font-semibold">{fit.label}: </span>
+                    {fit.summary}
+                  </p>
                 </div>
 
                 {/* S / G / L Component Score Bars */}
@@ -461,7 +771,7 @@ export function AiRecommendations() {
               </div>
 
               {/* Footer Action */}
-              <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                   <ShieldCheck className="h-4 w-4 text-primary" />
                   {item.is_external ? (
@@ -473,24 +783,242 @@ export function AiRecommendations() {
                   )}
                 </div>
 
-                {item.is_external && item.external_url ? (
-                  <a href={item.external_url} target="_blank" rel="noopener noreferrer">
-                    <Button size="sm" variant="outline" icon={<ExternalLink className="h-3.5 w-3.5" />}>
-                      Xem tại nguồn gốc
-                    </Button>
-                  </a>
-                ) : (
-                  <Link href={`/app/student/courses/${item.course_id}`}>
-                    <Button size="sm" icon={<ArrowRight className="h-3.5 w-3.5" />}>
-                      Xem chi tiết
-                    </Button>
-                  </Link>
-                )}
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={isSelectedForCompare ? 'primary' : 'outline'}
+                    disabled={compareLimitReached}
+                    title={
+                      compareLimitReached
+                        ? 'Chỉ có thể so sánh tối đa 3 khóa học cùng lúc'
+                        : isSelectedForCompare
+                          ? 'Bỏ khỏi khay so sánh'
+                          : 'Thêm vào khay so sánh'
+                    }
+                    onClick={() => toggleCompare(item.course_id)}
+                    icon={
+                      isSelectedForCompare ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Scale className="h-3.5 w-3.5" />
+                      )
+                    }
+                  >
+                    {isSelectedForCompare ? 'Đã chọn' : 'So sánh'}
+                  </Button>
+
+                  {item.is_external && item.external_url ? (
+                    <a href={item.external_url} target="_blank" rel="noopener noreferrer">
+                      <Button size="sm" variant="outline" icon={<ExternalLink className="h-3.5 w-3.5" />}>
+                        Xem tại nguồn gốc
+                      </Button>
+                    </a>
+                  ) : (
+                    <Link href={`/app/student/courses/${item.course_id}`}>
+                      <Button size="sm" icon={<ArrowRight className="h-3.5 w-3.5" />}>
+                        Xem chi tiết
+                      </Button>
+                    </Link>
+                  )}
+                </div>
               </div>
             </Card>
-          ))}
+                )
+              })}
+            </div>
+          )}
+
+          {/* Quick Compare Tray */}
+          {compareItems.length > 0 && (
+            <Card
+              padding="responsive"
+              className="border-primary/40 bg-primary/5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+            >
+              <div className="space-y-2 flex-1 min-w-0">
+                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                  <Scale className="h-4 w-4 text-primary" />
+                  <span>Khay so sánh nhanh ({compareItems.length}/3 khóa học)</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {compareItems.map((c) => (
+                    <span
+                      key={c.course_id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground max-w-xs"
+                    >
+                      <span className="truncate">{c.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeCompare(c.course_id)}
+                        aria-label={`Xóa ${c.title} khỏi so sánh`}
+                        className="text-muted-foreground hover:text-destructive shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={clearCompare}
+                  icon={<Trash2 className="h-3.5 w-3.5" />}
+                >
+                  Xóa tất cả
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => setCompareOpen(true)}
+                  icon={<Scale className="h-3.5 w-3.5" />}
+                >
+                  Mở bảng so sánh
+                </Button>
+              </div>
+            </Card>
+          )}
         </div>
       )}
+
+      {/* Quick Compare Modal */}
+      <Modal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        title={`So sánh nhanh khóa học gợi ý (${compareItems.length}/3)`}
+        description="Đối chiếu trực tiếp độ khớp AI, cấp độ, học phí và kỹ năng bổ sung giữa các khóa học đã chọn."
+        size="4xl"
+        footer={
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={clearCompare}
+              disabled={compareItems.length === 0}
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+            >
+              Xóa tất cả
+            </Button>
+            <Button size="sm" onClick={() => setCompareOpen(false)}>
+              Đóng
+            </Button>
+          </>
+        }
+      >
+        {compareItems.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            Chưa có khóa học nào trong khay so sánh.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="text-left py-2.5 px-3 font-semibold text-muted-foreground w-36">
+                    Tiêu chí
+                  </th>
+                  {compareItems.map((c) => (
+                    <th key={c.course_id} className="text-left py-2.5 px-3 align-top min-w-[180px]">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-foreground leading-snug">{c.title}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeCompare(c.course_id)}
+                          aria-label={`Bỏ ${c.title} khỏi bảng so sánh`}
+                          className="text-muted-foreground hover:text-destructive shrink-0 p-0.5"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                <tr>
+                  <td className="py-2.5 px-3 font-semibold text-muted-foreground">Độ khớp AI</td>
+                  {compareItems.map((c) => {
+                    const fit = classifyRecommendationFit(c)
+                    return (
+                      <td key={c.course_id} className="py-2.5 px-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-extrabold text-primary text-sm">
+                            {c.match_score}%
+                          </span>
+                          <Badge variant={fit.badgeVariant} label={fit.label} />
+                        </div>
+                      </td>
+                    )
+                  })}
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-3 font-semibold text-muted-foreground">Điểm S / G / L</td>
+                  {compareItems.map((c) => (
+                    <td key={c.course_id} className="py-2.5 px-3 text-foreground">
+                      S: <strong>{c.scores?.S ?? 0}%</strong> · G: <strong>{c.scores?.G ?? 0}%</strong> · L: <strong>{c.scores?.L ?? 0}%</strong>
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-3 font-semibold text-muted-foreground">Trình độ / Nguồn</td>
+                  {compareItems.map((c) => (
+                    <td key={c.course_id} className="py-2.5 px-3 text-foreground">
+                      <div>{c.level_label || 'Chưa phân loại'}</div>
+                      <div className="text-muted-foreground mt-0.5">
+                        {c.is_external ? `Nguồn ngoài: ${c.source_name}` : 'Nội bộ SmartEdu'}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-3 font-semibold text-muted-foreground">Học phí</td>
+                  {compareItems.map((c) => (
+                    <td key={c.course_id} className="py-2.5 px-3 font-bold text-foreground">
+                      {c.is_external
+                        ? `Theo ${c.source_name}`
+                        : c.price === 0
+                          ? 'Miễn phí'
+                          : `${formatPrice(c.price)}đ`}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-3 font-semibold text-muted-foreground">Kỹ năng bổ sung</td>
+                  {compareItems.map((c) => (
+                    <td key={c.course_id} className="py-2.5 px-3">
+                      {Array.isArray(c.skills_to_gain) && c.skills_to_gain.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {c.skills_to_gain.map((sk) => (
+                            <span
+                              key={sk}
+                              className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-2xs font-medium"
+                            >
+                              {sk}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">Đang cập nhật</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="py-2.5 px-3 font-semibold text-muted-foreground">Giải thích AI</td>
+                  {compareItems.map((c) => {
+                    const fit = classifyRecommendationFit(c)
+                    return (
+                      <td key={c.course_id} className="py-2.5 px-3 text-foreground/90 leading-relaxed">
+                        {fit.summary}
+                      </td>
+                    )
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

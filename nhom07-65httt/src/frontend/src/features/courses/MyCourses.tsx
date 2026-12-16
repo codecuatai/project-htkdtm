@@ -11,10 +11,13 @@ import {
   Clock,
   GraduationCap,
   Lock,
+  Pin,
+  PinOff,
   PlayCircle,
   Search,
 } from 'lucide-react'
 import { enrollmentsApi, type Enrollment } from '../../services/api'
+import { cn } from '../../utils/cn'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -23,8 +26,75 @@ import { Input } from '../../components/ui/Input'
 import { Progress } from '../../components/ui/Progress'
 import { Skeleton } from '../../components/ui/Skeleton'
 
-type CourseFilter = 'all' | 'not-started' | 'in-progress' | 'completed' | 'locked'
-type CourseSort = 'recent' | 'progress-desc' | 'progress-asc' | 'title'
+export type CourseFilter = 'all' | 'not-started' | 'in-progress' | 'completed' | 'locked'
+export type CourseSort = 'recent' | 'progress-desc' | 'progress-asc' | 'title'
+
+export const PINNED_COURSES_STORAGE_KEY = 'smartedu_pinned_my_courses'
+
+export interface MyCoursesStats {
+  total: number
+  all: number
+  notStarted: number
+  inProgress: number
+  completed: number
+  locked: number
+  avgProgress: number
+}
+
+export interface FilterEnrollmentsOptions {
+  filter?: CourseFilter
+  query?: string
+  sortBy?: CourseSort
+  pinnedIds?: string[]
+}
+
+function normalizePinnedIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of ids) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim()
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed)
+        result.push(trimmed)
+      }
+    }
+  }
+  return result
+}
+
+export function getPinnedCourseIds(): string[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(PINNED_COURSES_STORAGE_KEY)
+    if (!raw) return []
+    return normalizePinnedIds(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
+export function savePinnedCourseIds(ids: string[]): string[] {
+  const normalized = normalizePinnedIds(ids)
+  if (typeof window === 'undefined') return normalized
+  try {
+    window.localStorage.setItem(PINNED_COURSES_STORAGE_KEY, JSON.stringify(normalized))
+  } catch {
+    // ignore storage quota/private mode errors
+  }
+  return normalized
+}
+
+export function togglePinnedCourseId(courseId: string, currentIds?: string[]): string[] {
+  const trimmed = typeof courseId === 'string' ? courseId.trim() : ''
+  const base = Array.isArray(currentIds) ? normalizePinnedIds(currentIds) : getPinnedCourseIds()
+  if (!trimmed) return base
+  const next = base.includes(trimmed)
+    ? base.filter((id) => id !== trimmed)
+    : [trimmed, ...base]
+  return savePinnedCourseIds(next)
+}
 
 function formatDate(dateStr: string | null) {
   if (!dateStr) return 'Không có ngày'
@@ -55,12 +125,95 @@ function getEnrollmentState(enrollment: Enrollment): Exclude<CourseFilter, 'all'
   return 'in-progress'
 }
 
+export function calculateMyCoursesStats(enrollments: Enrollment[]): MyCoursesStats {
+  if (!Array.isArray(enrollments) || enrollments.length === 0) {
+    return {
+      total: 0,
+      all: 0,
+      notStarted: 0,
+      inProgress: 0,
+      completed: 0,
+      locked: 0,
+      avgProgress: 0,
+    }
+  }
+
+  let notStarted = 0
+  let inProgress = 0
+  let completed = 0
+  let locked = 0
+  let unlockedCount = 0
+  let unlockedProgressSum = 0
+
+  for (const item of enrollments) {
+    const state = getEnrollmentState(item)
+    if (state === 'not-started') notStarted += 1
+    else if (state === 'in-progress') inProgress += 1
+    else if (state === 'completed') completed += 1
+    else locked += 1
+
+    if (isEnrollmentUnlocked(item)) {
+      unlockedCount += 1
+      unlockedProgressSum += getCourseProgress(item)
+    }
+  }
+
+  const avgProgress = unlockedCount > 0 ? Math.round(unlockedProgressSum / unlockedCount) : 0
+
+  return {
+    total: enrollments.length,
+    all: enrollments.length,
+    notStarted,
+    inProgress,
+    completed,
+    locked,
+    avgProgress,
+  }
+}
+
+export function filterAndSortEnrollments(
+  enrollments: Enrollment[],
+  options: FilterEnrollmentsOptions = {}
+): Enrollment[] {
+  if (!Array.isArray(enrollments) || enrollments.length === 0) return []
+
+  const filter: CourseFilter = options.filter ?? 'all'
+  const normalizedQuery = (options.query ?? '').trim().toLowerCase()
+  const sortBy: CourseSort = options.sortBy ?? 'recent'
+  const pinnedSet = new Set(normalizePinnedIds(options.pinnedIds ?? []))
+
+  const filtered = enrollments.filter((enrollment) => {
+    const matchesTab = filter === 'all' || getEnrollmentState(enrollment) === filter
+    if (!matchesTab) return false
+    if (!normalizedQuery) return true
+
+    return [getCourseTitle(enrollment), enrollment.course?.description, enrollment.lecturer_name].some(
+      (value) => typeof value === 'string' && value.toLowerCase().includes(normalizedQuery)
+    )
+  })
+
+  return [...filtered].sort((a, b) => {
+    const aPinned = pinnedSet.has(a.course_id)
+    const bPinned = pinnedSet.has(b.course_id)
+    if (aPinned !== bPinned) return aPinned ? -1 : 1
+
+    if (sortBy === 'progress-desc') return getCourseProgress(b) - getCourseProgress(a)
+    if (sortBy === 'progress-asc') return getCourseProgress(a) - getCourseProgress(b)
+    if (sortBy === 'title') return getCourseTitle(a).localeCompare(getCourseTitle(b), 'vi')
+
+    const timeA = a.enrolled_at ? new Date(a.enrolled_at).getTime() : 0
+    const timeB = b.enrolled_at ? new Date(b.enrolled_at).getTime() : 0
+    return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0)
+  })
+}
+
 export function MyCourses() {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([])
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState<CourseFilter>('all')
   const [sortBy, setSortBy] = useState<CourseSort>('recent')
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => getPinnedCourseIds())
 
   const loadEnrollments = useCallback(async () => {
     setLoading(true)
@@ -78,25 +231,7 @@ export function MyCourses() {
     loadEnrollments()
   }, [loadEnrollments])
 
-  const counts = useMemo(() => {
-    const notStarted = enrollments.filter((item) => getEnrollmentState(item) === 'not-started').length
-    const inProgress = enrollments.filter((item) => getEnrollmentState(item) === 'in-progress').length
-    const completed = enrollments.filter((item) => getEnrollmentState(item) === 'completed').length
-    const locked = enrollments.filter((item) => getEnrollmentState(item) === 'locked').length
-    const unlocked = enrollments.filter(isEnrollmentUnlocked)
-    const avgProgress = unlocked.length
-      ? Math.round(unlocked.reduce((sum, item) => sum + getCourseProgress(item), 0) / unlocked.length)
-      : 0
-
-    return {
-      all: enrollments.length,
-      notStarted,
-      inProgress,
-      completed,
-      locked,
-      avgProgress,
-    }
-  }, [enrollments])
+  const counts = useMemo(() => calculateMyCoursesStats(enrollments), [enrollments])
 
   const continueEnrollment = useMemo(() => {
     return [...enrollments]
@@ -113,27 +248,26 @@ export function MyCourses() {
       })[0]
   }, [enrollments])
 
-  const filteredEnrollments = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
+  const filteredEnrollments = useMemo(
+    () =>
+      filterAndSortEnrollments(enrollments, {
+        filter: activeTab,
+        query,
+        sortBy,
+        pinnedIds,
+      }),
+    [activeTab, enrollments, pinnedIds, query, sortBy]
+  )
 
-    const filtered = enrollments.filter((enrollment) => {
-      const matchesTab = activeTab === 'all' || getEnrollmentState(enrollment) === activeTab
-      const matchesQuery =
-        !normalizedQuery ||
-        [getCourseTitle(enrollment), getCourseDescription(enrollment), enrollment.lecturer_name].some(
-          (value) => value?.toLowerCase().includes(normalizedQuery)
-        )
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
+  const pinnedVisibleCount = useMemo(
+    () => enrollments.filter((item) => pinnedSet.has(item.course_id)).length,
+    [enrollments, pinnedSet]
+  )
 
-      return matchesTab && matchesQuery
-    })
-
-    return filtered.sort((a, b) => {
-      if (sortBy === 'progress-desc') return getCourseProgress(b) - getCourseProgress(a)
-      if (sortBy === 'progress-asc') return getCourseProgress(a) - getCourseProgress(b)
-      if (sortBy === 'title') return getCourseTitle(a).localeCompare(getCourseTitle(b))
-      return new Date(b.enrolled_at).getTime() - new Date(a.enrolled_at).getTime()
-    })
-  }, [activeTab, enrollments, query, sortBy])
+  const handleTogglePin = (courseId: string) => {
+    setPinnedIds((prev) => togglePinnedCourseId(courseId, prev))
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -154,11 +288,20 @@ export function MyCourses() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric icon={<BookOpen />} label="Đã ghi danh" value={counts.all} />
+        <Metric icon={<BookOpen />} label="Đã ghi danh" value={counts.total} />
         <Metric icon={<PlayCircle />} label="Đang học" value={counts.inProgress} />
         <Metric icon={<CheckCircle2 />} label="Đã hoàn thành" value={counts.completed} />
         <Metric icon={<GraduationCap />} label="Tiến độ trung bình" value={`${counts.avgProgress}%`} />
       </div>
+
+      {!loading && pinnedVisibleCount > 0 && (
+        <div className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2 text-xs text-foreground">
+          <Pin className="h-3.5 w-3.5 text-primary shrink-0" />
+          <span>
+            Đang ghim <strong>{pinnedVisibleCount}</strong> khóa học ưu tiên lên đầu danh sách.
+          </span>
+        </div>
+      )}
 
       {!loading && continueEnrollment && (
         <ContinueLearningHero enrollment={continueEnrollment} />
@@ -231,7 +374,12 @@ export function MyCourses() {
         ) : (
           <div className="grid gap-4 p-4 lg:grid-cols-2">
             {filteredEnrollments.map((enrollment) => (
-              <EnrollmentCard key={enrollment.id} enrollment={enrollment} />
+              <EnrollmentCard
+                key={enrollment.id}
+                enrollment={enrollment}
+                isPinned={pinnedSet.has(enrollment.course_id)}
+                onTogglePin={() => handleTogglePin(enrollment.course_id)}
+              />
             ))}
           </div>
         )}
@@ -345,7 +493,15 @@ function ContinueLearningHero({ enrollment }: { enrollment: Enrollment }) {
   )
 }
 
-function EnrollmentCard({ enrollment }: { enrollment: Enrollment }) {
+function EnrollmentCard({
+  enrollment,
+  isPinned,
+  onTogglePin,
+}: {
+  enrollment: Enrollment
+  isPinned: boolean
+  onTogglePin: () => void
+}) {
   const progress = getCourseProgress(enrollment)
   const state = getEnrollmentState(enrollment)
   const unlocked = isEnrollmentUnlocked(enrollment)
@@ -353,7 +509,11 @@ function EnrollmentCard({ enrollment }: { enrollment: Enrollment }) {
   const thumbnail = enrollment.course?.thumbnail_url || enrollment.course_thumbnail
 
   return (
-    <Card padding="responsive" interactive={unlocked} className="group">
+    <Card
+      padding="responsive"
+      interactive={unlocked}
+      className={cn('group', isPinned && 'border-primary/50 ring-1 ring-primary/25')}
+    >
       <div className="flex flex-col gap-4 sm:flex-row">
         <Link
           href={`/app/student/courses/${enrollment.course_id}`}
@@ -378,39 +538,58 @@ function EnrollmentCard({ enrollment }: { enrollment: Enrollment }) {
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <Link
-                href={`/app/student/courses/${enrollment.course_id}`}
-                className="line-clamp-1 font-semibold text-foreground transition hover:text-primary"
-              >
-                {title}
-              </Link>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link
+                  href={`/app/student/courses/${enrollment.course_id}`}
+                  className="line-clamp-1 font-semibold text-foreground transition hover:text-primary"
+                >
+                  {title}
+                </Link>
+                {isPinned && <Badge variant="primary" label="Đã ghim" />}
+              </div>
               <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                 {unlocked
                   ? getCourseDescription(enrollment)
                   : 'Khóa học đang bị khóa nội dung do chưa xác nhận thanh toán hợp lệ từ hệ thống.'}
               </p>
             </div>
-            <Badge
-              variant={
-                state === 'completed'
-                  ? 'success'
-                  : state === 'in-progress'
-                    ? 'primary'
-                    : state === 'locked'
-                      ? 'warning'
-                      : 'default'
-              }
-              label={
-                state === 'locked'
-                  ? 'Chưa thanh toán'
-                  : state === 'not-started'
-                    ? 'Chưa bắt đầu'
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onTogglePin}
+                aria-label={isPinned ? `Bỏ ghim ${title}` : `Ghim ${title}`}
+                title={isPinned ? 'Bỏ ghim khóa học' : 'Ghim khóa học lên đầu'}
+                className={cn(
+                  'inline-flex h-7 w-7 items-center justify-center rounded-md border transition',
+                  isPinned
+                    ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'
+                    : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                )}
+              >
+                {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              </button>
+              <Badge
+                variant={
+                  state === 'completed'
+                    ? 'success'
                     : state === 'in-progress'
-                      ? 'Đang học'
-                      : 'Đã hoàn thành'
-              }
-              className="shrink-0"
-            />
+                      ? 'primary'
+                      : state === 'locked'
+                        ? 'warning'
+                        : 'default'
+                }
+                label={
+                  state === 'locked'
+                    ? 'Chưa thanh toán'
+                    : state === 'not-started'
+                      ? 'Chưa bắt đầu'
+                      : state === 'in-progress'
+                        ? 'Đang học'
+                        : 'Đã hoàn thành'
+                }
+                className="shrink-0"
+              />
+            </div>
           </div>
 
           {unlocked ? (
