@@ -1,17 +1,21 @@
 'use client'
 
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
+  AlertCircle,
   ArrowRight,
   CreditCard,
   Lock,
+  RefreshCw,
   ShieldCheck,
   ShoppingCart,
+  Sparkles,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react'
 import api from '../../services/api'
 import { Button } from '../../components/ui/Button'
@@ -19,18 +23,19 @@ import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
 import { cn } from '../../utils/cn'
 import {
+  calculateSandboxDiscount,
   clearCart,
   getCartItems,
   removeCourseFromCart,
+  SANDBOX_COUPONS,
   type CartItem,
 } from './cartStore'
 
 type PaymentMethod = 'vnpay_sandbox' | 'momo_sandbox'
 
-const COUPON_RATES: Record<string, number> = {
-  SMARTEDU10: 0.1,
-  SV2026: 0.2,
-}
+const SAMPLE_COUPON_CODES = SANDBOX_COUPONS.filter((c) =>
+  ['SMARTEDU10', 'STUDENT20', 'FREE50K'].includes(c.code)
+)
 
 export function CartCheckout() {
   const router = useRouter()
@@ -41,6 +46,7 @@ export function CartCheckout() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('vnpay_sandbox')
   const [submitting, setSubmitting] = useState(false)
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     setItems(getCartItems())
@@ -51,9 +57,12 @@ export function CartCheckout() {
     [items]
   )
 
-  const discountRate = appliedCoupon ? COUPON_RATES[appliedCoupon] || 0 : 0
-  const discountAmount = Math.round(subtotal * discountRate)
-  const finalTotal = Math.max(0, subtotal - discountAmount)
+  const discountCalc = useMemo(
+    () => calculateSandboxDiscount(subtotal, appliedCoupon),
+    [subtotal, appliedCoupon]
+  )
+  const discountAmount = discountCalc.discountAmount
+  const finalTotal = discountCalc.finalTotal
 
   const formatPrice = (price: number) => new Intl.NumberFormat('vi-VN').format(price)
 
@@ -61,25 +70,41 @@ export function CartCheckout() {
     setItems(removeCourseFromCart(courseId))
   }
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
-    e.preventDefault()
-    const code = couponInput.trim().toUpperCase()
-    if (!code) {
+  const applyCouponCode = (rawCode: string) => {
+    const calc = calculateSandboxDiscount(subtotal, rawCode)
+    if (!calc.normalizedCode) {
       setAppliedCoupon(null)
       setCouponError(null)
       return
     }
-    if (COUPON_RATES[code]) {
-      setAppliedCoupon(code)
+    if (calc.valid && calc.normalizedCode) {
+      setCouponInput(calc.normalizedCode)
+      setAppliedCoupon(calc.normalizedCode)
       setCouponError(null)
     } else {
       setAppliedCoupon(null)
-      setCouponError('Mã giảm giá không hợp lệ. Thử: SMARTEDU10 hoặc SV2026.')
+      setCouponError(calc.errorMessage)
     }
   }
 
+  const handleApplyCoupon = (e: React.FormEvent) => {
+    e.preventDefault()
+    applyCouponCode(couponInput)
+  }
+
+  const handleClearCoupon = () => {
+    setCouponInput('')
+    setAppliedCoupon(null)
+    setCouponError(null)
+  }
+
   const handleCheckout = async () => {
-    if (items.length === 0) return
+    if (submittingRef.current) return
+    if (items.length === 0) {
+      setCheckoutError('Giỏ hàng đang trống. Vui lòng thêm ít nhất một khóa học trước khi thanh toán.')
+      return
+    }
+    submittingRef.current = true
     setSubmitting(true)
     setCheckoutError(null)
 
@@ -132,6 +157,7 @@ export function CartCheckout() {
         'Không thể tạo đơn hàng. Vui lòng kiểm tra lại khóa học trong giỏ và thử lại.'
       setCheckoutError(detail)
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
@@ -207,8 +233,9 @@ export function CartCheckout() {
                   </div>
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => handleRemove(item.course_id)}
-                    className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
                     aria-label="Xóa khỏi giỏ hàng"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -224,29 +251,77 @@ export function CartCheckout() {
               <h2 className="text-base font-bold text-foreground">Xác nhận đơn hàng</h2>
 
               {/* Coupon Form */}
-              <form onSubmit={handleApplyCoupon} className="space-y-2">
+              <form onSubmit={handleApplyCoupon} className="space-y-2.5">
                 <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
                   <Tag className="h-3.5 w-3.5" />
-                  Mã giảm giá
+                  Mã giảm giá Sandbox
                 </label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={couponInput}
-                    onChange={(e) => setCouponInput(e.target.value)}
+                    disabled={submitting}
+                    onChange={(e) => {
+                      setCouponInput(e.target.value)
+                      if (couponError) setCouponError(null)
+                    }}
                     placeholder="VD: SMARTEDU10"
-                    className="flex-1 h-9 rounded-xl border border-input bg-background px-3 text-xs uppercase focus:border-primary focus:outline-none"
+                    aria-label="Nhập mã giảm giá"
+                    className="flex-1 h-9 rounded-xl border border-input bg-background px-3 text-xs uppercase focus:border-primary focus:outline-none disabled:opacity-50"
                   />
-                  <Button type="submit" size="sm" variant="outline">
+                  <Button type="submit" size="sm" variant="outline" disabled={submitting}>
                     Áp dụng
                   </Button>
+                  {appliedCoupon && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={submitting}
+                      onClick={handleClearCoupon}
+                      aria-label="Hủy mã giảm giá"
+                      icon={<X className="h-3.5 w-3.5" />}
+                    />
+                  )}
                 </div>
-                {appliedCoupon && (
+
+                {/* Quick sample coupons */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Sparkles className="h-3 w-3 text-primary" />
+                    Mã mẫu:
+                  </span>
+                  {SAMPLE_COUPON_CODES.map((c) => {
+                    const active = appliedCoupon === c.code
+                    return (
+                      <button
+                        key={c.code}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => applyCouponCode(c.code)}
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 text-[11px] font-medium transition-all disabled:opacity-50',
+                          active
+                            ? 'border-primary bg-primary/15 text-primary'
+                            : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                        )}
+                      >
+                        {c.code} ({c.label})
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {appliedCoupon && discountCalc.coupon && (
                   <p className="text-2xs text-emerald-600 dark:text-emerald-400 font-medium">
-                    ✓ Đã áp dụng mã {appliedCoupon} (-{Math.round(discountRate * 100)}%)
+                    ✓ Đã áp dụng mã {appliedCoupon} ({discountCalc.coupon.label})
                   </p>
                 )}
-                {couponError && <p className="text-2xs text-destructive">{couponError}</p>}
+                {couponError && (
+                  <p role="alert" className="text-2xs text-destructive">
+                    {couponError}
+                  </p>
+                )}
               </form>
 
               {/* Payment Method */}
@@ -263,9 +338,10 @@ export function CartCheckout() {
                     <button
                       key={m.id}
                       type="button"
+                      disabled={submitting}
                       onClick={() => setPaymentMethod(m.id as PaymentMethod)}
                       className={cn(
-                        'px-3 py-2 rounded-xl border text-xs font-semibold transition-all',
+                        'px-3 py-2 rounded-xl border text-xs font-semibold transition-all disabled:opacity-50',
                         paymentMethod === m.id
                           ? 'border-primary bg-primary/10 text-primary'
                           : 'border-border bg-background text-muted-foreground hover:text-foreground'
@@ -281,29 +357,52 @@ export function CartCheckout() {
               <div className="space-y-2 pt-3 border-t border-border/60 text-xs">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Tạm tính ({items.length} khóa)</span>
-                  <span>{formatPrice(subtotal)}đ</span>
+                  <span className="tabular-nums">{formatPrice(subtotal)}đ</span>
                 </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>Giảm giá</span>
-                  <span className="text-emerald-600 dark:text-emerald-400">
-                    -{formatPrice(discountAmount)}đ
-                  </span>
-                </div>
+                {discountAmount > 0 && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>
+                      Giảm giá{appliedCoupon ? ` (${appliedCoupon})` : ''}
+                    </span>
+                    <span className="text-emerald-600 dark:text-emerald-400 tabular-nums font-medium">
+                      -{formatPrice(discountAmount)}đ
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-sm font-extrabold text-foreground pt-2 border-t border-border/60">
                   <span>Tổng thanh toán (giữ giá)</span>
-                  <span className="text-primary">{formatPrice(finalTotal)}đ</span>
+                  <span className="text-primary tabular-nums">{formatPrice(finalTotal)}đ</span>
                 </div>
               </div>
 
               {checkoutError && (
-                <p className="text-xs text-destructive text-center">{checkoutError}</p>
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive space-y-2"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{checkoutError}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    icon={<RefreshCw className="h-3.5 w-3.5" />}
+                    onClick={handleCheckout}
+                    disabled={submitting}
+                  >
+                    Thử lại
+                  </Button>
+                </div>
               )}
 
               <Button
                 className="w-full"
                 size="lg"
                 onClick={handleCheckout}
-                disabled={submitting}
+                loading={submitting}
+                disabled={submitting || items.length === 0}
               >
                 {submitting ? 'Đang khởi tạo giao dịch...' : 'Chốt đơn & Thanh toán Sandbox'}
               </Button>
