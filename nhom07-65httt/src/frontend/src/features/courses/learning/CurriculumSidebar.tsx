@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FileCheck,
   FileText,
   HelpCircle,
   Paperclip,
+  Search,
   Video,
   X,
 } from 'lucide-react'
@@ -33,6 +36,99 @@ interface CurriculumSidebarProps {
   onSelectItem: (item: LearningItem) => void
 }
 
+export type CurriculumStatusFilter = 'all' | 'incomplete' | 'completed'
+
+export interface SectionProgressStats {
+  completed: number
+  total: number
+  percent: number
+}
+
+export interface CurriculumFilterOptions {
+  query?: string
+  status?: CurriculumStatusFilter
+  completedLessons: Set<string>
+  completedMaterials: Set<string>
+}
+
+export function isCurriculumItemCompleted(
+  item: LearningItem,
+  completedLessons: Set<string>,
+  completedMaterials: Set<string>
+): boolean {
+  return item.kind === 'lesson'
+    ? completedLessons.has(item.id)
+    : completedMaterials.has(item.id)
+}
+
+export function calculateSectionProgress(
+  section: LearningSection,
+  completedLessons: Set<string>,
+  completedMaterials: Set<string>
+): SectionProgressStats {
+  const items = Array.isArray(section?.items) ? section.items : []
+  const total = items.length
+  if (total === 0) {
+    return { completed: 0, total: 0, percent: 0 }
+  }
+
+  let completed = 0
+  for (const item of items) {
+    if (isCurriculumItemCompleted(item, completedLessons, completedMaterials)) {
+      completed += 1
+    }
+  }
+
+  return {
+    completed,
+    total,
+    percent: Math.round((completed / total) * 100),
+  }
+}
+
+export function filterCurriculumSections(
+  sections: LearningSection[],
+  options: CurriculumFilterOptions
+): LearningSection[] {
+  if (!Array.isArray(sections) || sections.length === 0) return []
+
+  const normalizedQuery = (options.query ?? '').trim().toLowerCase()
+  const status: CurriculumStatusFilter = options.status ?? 'all'
+
+  const result: LearningSection[] = []
+
+  for (const section of sections) {
+    const items = Array.isArray(section?.items) ? section.items : []
+    const sectionMatchesQuery =
+      Boolean(normalizedQuery) && (section.title ?? '').toLowerCase().includes(normalizedQuery)
+
+    const matchedItems = items.filter((item) => {
+      const done = isCurriculumItemCompleted(
+        item,
+        options.completedLessons,
+        options.completedMaterials
+      )
+      if (status === 'incomplete' && done) return false
+      if (status === 'completed' && !done) return false
+
+      if (!normalizedQuery || sectionMatchesQuery) return true
+
+      const titleMatch = (item.title ?? '').toLowerCase().includes(normalizedQuery)
+      const descMatch = (item.description ?? '').toLowerCase().includes(normalizedQuery)
+      return titleMatch || descMatch
+    })
+
+    if (matchedItems.length > 0) {
+      result.push({
+        ...section,
+        items: matchedItems,
+      })
+    }
+  }
+
+  return result
+}
+
 export function CurriculumSidebar({
   sections,
   currentItem,
@@ -44,6 +140,8 @@ export function CurriculumSidebar({
 }: CurriculumSidebarProps) {
   // Track collapsed sections (default all expanded)
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set())
+  const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<CurriculumStatusFilter>('all')
 
   const toggleSection = (sectionId: string) => {
     setCollapsedSections((prev) => {
@@ -58,12 +156,45 @@ export function CurriculumSidebar({
   const totalCompletedCount = sections.reduce(
     (acc, s) =>
       acc +
-      s.items.filter((item) =>
-        item.kind === 'lesson' ? completedLessons.has(item.id) : completedMaterials.has(item.id)
-      ).length,
+      s.items.filter((item) => isCurriculumItemCompleted(item, completedLessons, completedMaterials)).length,
     0
   )
   const percentComplete = totalItemsCount > 0 ? Math.round((totalCompletedCount / totalItemsCount) * 100) : 0
+
+  const sectionProgressMap = useMemo(() => {
+    const map = new Map<string, SectionProgressStats>()
+    for (const section of sections) {
+      map.set(section.id, calculateSectionProgress(section, completedLessons, completedMaterials))
+    }
+    return map
+  }, [sections, completedLessons, completedMaterials])
+
+  const filteredSections = useMemo(
+    () =>
+      filterCurriculumSections(sections, {
+        query: searchQuery,
+        status: statusFilter,
+        completedLessons,
+        completedMaterials,
+      }),
+    [sections, searchQuery, statusFilter, completedLessons, completedMaterials]
+  )
+
+  const allCollapsed =
+    filteredSections.length > 0 && filteredSections.every((s) => collapsedSections.has(s.id))
+
+  const handleToggleAllSections = () => {
+    if (allCollapsed) {
+      setCollapsedSections(new Set())
+    } else {
+      setCollapsedSections(new Set(sections.map((s) => s.id)))
+    }
+  }
+
+  const resetFilters = () => {
+    setSearchQuery('')
+    setStatusFilter('all')
+  }
 
   const content = (
     <div className="flex flex-col h-full bg-card">
@@ -99,6 +230,78 @@ export function CurriculumSidebar({
           </div>
           <Progress value={percentComplete} size="sm" className="h-1.5" />
         </div>
+
+        {/* Search, Status Filter & Expand/Collapse Controls */}
+        {sections.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nhanh bài giảng..."
+                aria-label="Tìm nhanh bài giảng trong giáo trình"
+                className="w-full h-8 pl-8 pr-7 rounded-lg border border-input bg-background text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm bài giảng"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'Tất cả' },
+                    { id: 'incomplete', label: 'Chưa học' },
+                    { id: 'completed', label: 'Đã xong' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={cn(
+                      'px-2 py-1 rounded-md text-[11px] font-semibold transition-all',
+                      statusFilter === tab.id
+                        ? 'bg-primary text-primary-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleToggleAllSections}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors shrink-0"
+                title={allCollapsed ? 'Mở tất cả các chương' : 'Thu gọn tất cả các chương'}
+              >
+                {allCollapsed ? (
+                  <>
+                    <ChevronsUpDown className="h-3 w-3" />
+                    <span>Mở tất cả</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronsDownUp className="h-3 w-3" />
+                    <span>Thu gọn tất cả</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Sections List */}
@@ -111,15 +314,22 @@ export function CurriculumSidebar({
               description="Khóa học chưa có bài học nào."
             />
           </div>
+        ) : filteredSections.length === 0 ? (
+          <div className="p-6 text-center space-y-2.5">
+            <Search className="h-7 w-7 text-muted-foreground/50 mx-auto" />
+            <p className="text-xs font-medium text-foreground">
+              Không có bài học nào khớp bộ lọc hiện tại
+            </p>
+            <Button size="sm" variant="outline" onClick={resetFilters}>
+              Đặt lại bộ lọc
+            </Button>
+          </div>
         ) : (
-          sections.map((section, sIndex) => {
+          filteredSections.map((section, sIndex) => {
             const isCollapsed = collapsedSections.has(section.id)
-            const completedCount = section.items.filter((item) =>
-              item.kind === 'lesson'
-                ? completedLessons.has(item.id)
-                : completedMaterials.has(item.id)
-            ).length
-            const isSectionDone = completedCount === section.items.length && section.items.length > 0
+            const progress = sectionProgressMap.get(section.id) ??
+              calculateSectionProgress(section, completedLessons, completedMaterials)
+            const isSectionDone = progress.total > 0 && progress.completed === progress.total
 
             return (
               <div key={section.id} className="bg-card transition-colors">
@@ -128,7 +338,7 @@ export function CurriculumSidebar({
                   onClick={() => toggleSection(section.id)}
                   className="w-full flex items-center justify-between p-3.5 sm:px-4 text-left hover:bg-muted/40 transition-colors"
                 >
-                  <div className="min-w-0 pr-2 space-y-0.5">
+                  <div className="min-w-0 flex-1 pr-2 space-y-1">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">
                         Chương {sIndex + 1}
@@ -142,9 +352,23 @@ export function CurriculumSidebar({
                     <p className="text-[13px] font-bold text-foreground line-clamp-1">
                       {section.title}
                     </p>
-                    <p className="text-[11px] text-muted-foreground tabular-nums">
-                      {completedCount}/{section.items.length} bài đã hoàn thành
-                    </p>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                      <span>
+                        {progress.completed}/{progress.total} bài hoàn thành
+                      </span>
+                      <span className="font-semibold text-primary">{progress.percent}%</span>
+                    </div>
+                    {progress.total > 0 && (
+                      <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-all duration-300',
+                            isSectionDone ? 'bg-success' : 'bg-primary'
+                          )}
+                          style={{ width: `${progress.percent}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className={cn(
                     'shrink-0 flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-all',
