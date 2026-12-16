@@ -163,7 +163,7 @@ jobs:
             -v "db_owner=$DB_OWNER" \
             -f superset/analytics_readonly.sql)"
           if [ "$ROLE_AUDIT" != "t" ]; then
-            echo "::error::The analytics_ro security audit did not pass."
+            echo "::error::The analytics_ro security audit did not pass ($ROLE_AUDIT)."
             exit 1
           fi
           SUPERSET_METADATA_PASSWORD="$(heroku config:get SUPERSET_METADATA_PASSWORD --app "$HEROKU_APP_SUPERSET")"

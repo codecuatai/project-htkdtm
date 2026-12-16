@@ -34,39 +34,52 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE :"db_owner" IN SCHEMA analytics
     GRANT SELECT ON TABLES TO analytics_ro;
 
-SELECT (
-    role.rolcanlogin
-    AND NOT role.rolsuper
-    AND NOT role.rolcreatedb
-    AND NOT role.rolcreaterole
-    AND NOT role.rolinherit
-    AND NOT role.rolbypassrls
-    AND role.rolconfig @> ARRAY['default_transaction_read_only=on']
-    AND NOT EXISTS (
-        SELECT 1 FROM pg_auth_members AS membership
-        WHERE membership.member = role.oid
-    )
-    AND has_schema_privilege('analytics_ro', 'analytics', 'USAGE')
-    AND NOT has_schema_privilege('analytics_ro', 'analytics', 'CREATE')
-    AND NOT has_schema_privilege('analytics_ro', 'public', 'CREATE')
-    AND has_table_privilege('analytics_ro', 'analytics.v_bi_d1_dataset_supply', 'SELECT')
-    AND NOT EXISTS (
-        SELECT 1
-          FROM pg_class AS relation
-          JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-         WHERE relation.relkind IN ('r', 'p', 'v', 'm', 'f')
-           AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
-           AND (
-               (namespace.nspname <> 'analytics'
-                   AND has_table_privilege('analytics_ro', relation.oid, 'SELECT'))
-               OR has_table_privilege('analytics_ro', relation.oid, 'INSERT')
-               OR has_table_privilege('analytics_ro', relation.oid, 'UPDATE')
-               OR has_table_privilege('analytics_ro', relation.oid, 'DELETE')
-               OR has_table_privilege('analytics_ro', relation.oid, 'TRUNCATE')
-               OR has_table_privilege('analytics_ro', relation.oid, 'REFERENCES')
-               OR has_table_privilege('analytics_ro', relation.oid, 'TRIGGER')
-           )
-    )
-) AS analytics_ro_permissions_ok
-FROM pg_roles AS role
-WHERE role.rolname = 'analytics_ro';
+WITH role AS (
+    SELECT * FROM pg_roles WHERE rolname = 'analytics_ro'
+), audit AS (
+    SELECT array_remove(ARRAY[
+        CASE WHEN role.rolcanlogin THEN NULL ELSE 'LOGIN is disabled' END,
+        CASE WHEN NOT role.rolsuper THEN NULL ELSE 'SUPERUSER is enabled' END,
+        CASE WHEN NOT role.rolcreatedb THEN NULL ELSE 'CREATEDB is enabled' END,
+        CASE WHEN NOT role.rolcreaterole THEN NULL ELSE 'CREATEROLE is enabled' END,
+        CASE WHEN NOT role.rolinherit THEN NULL ELSE 'INHERIT is enabled' END,
+        CASE WHEN NOT role.rolbypassrls THEN NULL ELSE 'BYPASSRLS is enabled' END,
+        CASE WHEN role.rolconfig @> ARRAY['default_transaction_read_only=on']
+             THEN NULL ELSE 'default_transaction_read_only is not on' END,
+        CASE WHEN NOT EXISTS (
+            SELECT 1 FROM pg_auth_members AS membership
+            WHERE membership.member = role.oid
+        ) THEN NULL ELSE 'role has inherited group memberships' END,
+        CASE WHEN has_schema_privilege('analytics_ro', 'analytics', 'USAGE')
+             THEN NULL ELSE 'missing USAGE on analytics schema' END,
+        CASE WHEN NOT has_schema_privilege('analytics_ro', 'analytics', 'CREATE')
+             THEN NULL ELSE 'CREATE is granted on analytics schema' END,
+        CASE WHEN NOT has_schema_privilege('analytics_ro', 'public', 'CREATE')
+             THEN NULL ELSE 'CREATE is granted on public schema' END,
+        CASE WHEN has_table_privilege('analytics_ro', 'analytics.v_bi_d1_dataset_supply', 'SELECT')
+             THEN NULL ELSE 'missing SELECT on required BI view' END,
+        CASE WHEN NOT EXISTS (
+            SELECT 1
+              FROM pg_class AS relation
+              JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+             WHERE relation.relkind IN ('r', 'p', 'v', 'm', 'f')
+               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
+               AND (
+                   (namespace.nspname <> 'analytics'
+                       AND has_table_privilege('analytics_ro', relation.oid, 'SELECT'))
+                   OR has_table_privilege('analytics_ro', relation.oid, 'INSERT')
+                   OR has_table_privilege('analytics_ro', relation.oid, 'UPDATE')
+                   OR has_table_privilege('analytics_ro', relation.oid, 'DELETE')
+                   OR has_table_privilege('analytics_ro', relation.oid, 'TRUNCATE')
+                   OR has_table_privilege('analytics_ro', relation.oid, 'REFERENCES')
+                   OR has_table_privilege('analytics_ro', relation.oid, 'TRIGGER')
+               )
+        ) THEN NULL ELSE 'table privileges exceed read-only analytics scope' END
+    ], NULL) AS failures
+    FROM role
+)
+SELECT CASE
+    WHEN cardinality(failures) = 0 THEN 't'
+    ELSE 'failed checks: ' || array_to_string(failures, ', ')
+END AS analytics_ro_permissions_ok
+FROM audit;
