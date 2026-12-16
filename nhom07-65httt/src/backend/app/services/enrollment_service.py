@@ -29,19 +29,33 @@ class EnrollmentService:
         transaction_id: str,
         amount_vnd: int
     ) -> tuple[Enrollment, Payment]:
-        enrollment = Enrollment(
-            student_id=student_id,
-            course_id=course_id,
-            payment_amount_vnd=amount_vnd,
-            payment_status="pending",
-            payment_method=payment_method,
-            transaction_id=transaction_id,
-            # Paid enrollments remain pending until a verified gateway
-            # callback confirms the payment. Free enrollments are confirmed
-            # immediately by the caller.
-            status="active" if amount_vnd == 0 else "pending"
-        )
-        enrollment = await self.enrollment_repo.create(enrollment)
+        existing = None
+        if hasattr(self.enrollment_repo, "get_by_student_and_course"):
+            existing = await self.enrollment_repo.get_by_student_and_course(student_id, course_id)
+
+        if existing is not None:
+            existing.payment_amount_vnd = amount_vnd
+            existing.payment_status = "pending"
+            existing.payment_method = payment_method
+            existing.transaction_id = transaction_id
+            existing.status = "active" if amount_vnd == 0 else "pending"
+            await self.enrollment_repo.db.commit()
+            await self.enrollment_repo.db.refresh(existing)
+            enrollment = existing
+        else:
+            enrollment = Enrollment(
+                student_id=student_id,
+                course_id=course_id,
+                payment_amount_vnd=amount_vnd,
+                payment_status="pending",
+                payment_method=payment_method,
+                transaction_id=transaction_id,
+                # Paid enrollments remain pending until a verified gateway
+                # callback confirms the payment. Free enrollments are confirmed
+                # immediately by the caller.
+                status="active" if amount_vnd == 0 else "pending"
+            )
+            enrollment = await self.enrollment_repo.create(enrollment)
 
         payment = Payment(
             student_id=student_id,
