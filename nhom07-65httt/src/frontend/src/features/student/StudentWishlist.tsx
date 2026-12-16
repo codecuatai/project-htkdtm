@@ -1,17 +1,127 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Heart, Trash2, BookOpen, ArrowRight, Compass } from 'lucide-react'
+import {
+  Heart,
+  Trash2,
+  BookOpen,
+  ArrowRight,
+  Compass,
+  Search,
+  RotateCcw,
+  X,
+  Wallet,
+} from 'lucide-react'
 import { wishlistApi, type WishlistItem } from '../../services/api'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { Card } from '../../components/ui/Card'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
+
+export type WishlistPriceFilter = 'all' | 'free' | 'paid'
+export type WishlistSortOption = 'default' | 'price-asc' | 'price-desc' | 'title-asc'
+
+export interface WishlistSummary {
+  totalCount: number
+  freeCount: number
+  paidCount: number
+  totalBudget: number
+}
+
+export interface WishlistFilterOptions {
+  query?: string
+  priceFilter?: WishlistPriceFilter
+  sortBy?: WishlistSortOption
+}
+
+function normalizeCoursePrice(price: number | null | undefined): number {
+  if (typeof price === 'number' && Number.isFinite(price) && price > 0) {
+    return price
+  }
+  return 0
+}
+
+export function calculateWishlistSummary(items: WishlistItem[]): WishlistSummary {
+  if (!Array.isArray(items) || items.length === 0) {
+    return {
+      totalCount: 0,
+      freeCount: 0,
+      paidCount: 0,
+      totalBudget: 0,
+    }
+  }
+
+  let freeCount = 0
+  let paidCount = 0
+  let totalBudget = 0
+
+  for (const item of items) {
+    const price = normalizeCoursePrice(item?.course_price)
+    if (price === 0) {
+      freeCount += 1
+    } else {
+      paidCount += 1
+      totalBudget += price
+    }
+  }
+
+  return {
+    totalCount: items.length,
+    freeCount,
+    paidCount,
+    totalBudget,
+  }
+}
+
+export function filterAndSortWishlist(
+  items: WishlistItem[],
+  options: WishlistFilterOptions = {}
+): WishlistItem[] {
+  if (!Array.isArray(items) || items.length === 0) return []
+
+  const normalizedQuery = (options.query ?? '').trim().toLowerCase()
+  const priceFilter: WishlistPriceFilter = options.priceFilter ?? 'all'
+  const sortBy: WishlistSortOption = options.sortBy ?? 'default'
+
+  const filtered = items.filter((item) => {
+    const price = normalizeCoursePrice(item?.course_price)
+    if (priceFilter === 'free' && price !== 0) return false
+    if (priceFilter === 'paid' && price <= 0) return false
+
+    if (!normalizedQuery) return true
+    const title = (item?.course_title ?? '').toLowerCase()
+    return title.includes(normalizedQuery)
+  })
+
+  if (sortBy === 'default') return [...filtered]
+
+  return [...filtered].sort((a, b) => {
+    const priceA = normalizeCoursePrice(a?.course_price)
+    const priceB = normalizeCoursePrice(b?.course_price)
+    const titleA = a?.course_title ?? ''
+    const titleB = b?.course_title ?? ''
+
+    if (sortBy === 'price-asc') {
+      if (priceA !== priceB) return priceA - priceB
+      return titleA.localeCompare(titleB, 'vi')
+    }
+    if (sortBy === 'price-desc') {
+      if (priceA !== priceB) return priceB - priceA
+      return titleA.localeCompare(titleB, 'vi')
+    }
+    return titleA.localeCompare(titleB, 'vi')
+  })
+}
 
 export function StudentWishlist() {
   const [items, setItems] = useState<WishlistItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [priceFilter, setPriceFilter] = useState<WishlistPriceFilter>('all')
+  const [sortBy, setSortBy] = useState<WishlistSortOption>('default')
   const router = useRouter()
 
   useEffect(() => {
@@ -46,6 +156,26 @@ export function StudentWishlist() {
   const formatPrice = (price: number | null) => {
     if (price === null) return ''
     return new Intl.NumberFormat('vi-VN').format(price)
+  }
+
+  const summary = useMemo(() => calculateWishlistSummary(items), [items])
+  const filteredItems = useMemo(
+    () =>
+      filterAndSortWishlist(items, {
+        query: searchQuery,
+        priceFilter,
+        sortBy,
+      }),
+    [items, searchQuery, priceFilter, sortBy]
+  )
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 || priceFilter !== 'all' || sortBy !== 'default'
+
+  const resetFilters = () => {
+    setSearchQuery('')
+    setPriceFilter('all')
+    setSortBy('default')
   }
 
   if (loading) {
@@ -125,8 +255,137 @@ export function StudentWishlist() {
           </Button>
         </div>
       ) : (
+        <div className="space-y-6">
+          {/* Budget Summary Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <Card padding="responsive" className="space-y-1">
+              <p className="text-xs text-muted-foreground">Tổng khóa đã lưu</p>
+              <p className="text-xl font-bold text-foreground tabular-nums">{summary.totalCount}</p>
+            </Card>
+            <Card padding="responsive" className="space-y-1">
+              <p className="text-xs text-muted-foreground">Khóa miễn phí</p>
+              <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {summary.freeCount}
+              </p>
+            </Card>
+            <Card padding="responsive" className="space-y-1">
+              <p className="text-xs text-muted-foreground">Khóa có phí</p>
+              <p className="text-xl font-bold text-primary tabular-nums">{summary.paidCount}</p>
+            </Card>
+            <Card padding="responsive" className="space-y-1 border-primary/25 bg-primary/5">
+              <div className="flex items-center justify-between gap-1 text-xs text-muted-foreground">
+                <span>Tổng ngân sách dự kiến</span>
+                <Wallet className="h-3.5 w-3.5 text-primary shrink-0" />
+              </div>
+              <p className="text-xl font-extrabold text-primary tabular-nums">
+                {summary.totalBudget === 0 ? '0đ' : `${formatPrice(summary.totalBudget)}đ`}
+              </p>
+            </Card>
+          </div>
+
+          {/* Search, Price Filter & Sort Toolbar */}
+          <Card padding="responsive" className="space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm khóa học yêu thích theo tên..."
+                  aria-label="Tìm kiếm khóa học trong wishlist"
+                  className="w-full h-9 pl-9 pr-8 rounded-xl border border-border bg-background text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-muted/40 p-1">
+                  {(
+                    [
+                      { id: 'all', label: 'Tất cả' },
+                      { id: 'free', label: 'Miễn phí' },
+                      { id: 'paid', label: 'Có phí' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPriceFilter(opt.id)}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all',
+                        priceFilter === opt.id
+                          ? 'bg-primary text-primary-foreground shadow-2xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as WishlistSortOption)}
+                  aria-label="Sắp xếp danh sách yêu thích"
+                  className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                >
+                  <option value="default">Thứ tự mặc định</option>
+                  <option value="price-asc">Giá tăng dần</option>
+                  <option value="price-desc">Giá giảm dần</option>
+                  <option value="title-asc">Tên A–Z</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+              <Badge
+                variant="primary"
+                label={`Hiển thị ${filteredItems.length} / ${items.length} khóa`}
+              />
+              {hasActiveFilters && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={resetFilters}
+                  icon={<RotateCcw className="h-3.5 w-3.5" />}
+                >
+                  Đặt lại bộ lọc
+                </Button>
+              )}
+            </div>
+          </Card>
+
+          {filteredItems.length === 0 ? (
+            <Card padding="responsive" className="text-center py-10 space-y-3">
+              <Search className="h-9 w-9 text-muted-foreground mx-auto" />
+              <h3 className="text-base font-bold text-foreground">
+                Không có khóa học nào khớp bộ lọc
+              </h3>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                Hãy thử đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc giá để xem toàn bộ danh sách đã lưu.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={resetFilters}
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+              >
+                Đặt lại bộ lọc
+              </Button>
+            </Card>
+          ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {items.map((item) => (
+          {filteredItems.map((item) => (
             <div
               key={item.id}
               className="group relative flex flex-col justify-between rounded-2xl border border-border/70 bg-surface-elevated overflow-hidden hover:border-primary/40 hover:shadow-soft hover:-translate-y-1 transition-all duration-200"
@@ -196,6 +455,8 @@ export function StudentWishlist() {
               </div>
             </div>
           ))}
+        </div>
+          )}
         </div>
       )}
     </div>
