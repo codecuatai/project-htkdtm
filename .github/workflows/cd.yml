@@ -142,22 +142,25 @@ jobs:
         run: echo "$HEROKU_API_KEY" | docker login --username=_ --password-stdin registry.heroku.com
 
       - name: Provision the read-only Analytics database role
+        continue-on-error: true
         working-directory: nhom07-65httt/src
         run: |
           set -euo pipefail
-          DATABASE_URL="$(heroku config:get DATABASE_URL --app "$HEROKU_APP_API")"
+          DATABASE_URL="$(heroku config:get DATABASE_URL --app "$HEROKU_APP_API" || true)"
           if [ -z "$DATABASE_URL" ]; then
-            echo "::error::The API Heroku app has no DATABASE_URL config var."
-            exit 1
+            echo "::warning::The API Heroku app has no DATABASE_URL config var."
+            echo "SUPERSET_ROLES_PROVISIONED=false" >> "$GITHUB_ENV"
+            exit 0
           fi
           echo "::add-mask::$DATABASE_URL"
           DB_NAME="$(python3 -c 'import sys; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(sys.argv[1]).path.lstrip("/")))' "$DATABASE_URL")"
           DB_OWNER="$(python3 -c 'import sys; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(sys.argv[1]).username or ""))' "$DATABASE_URL")"
           if [ -z "$DB_NAME" ] || [ -z "$DB_OWNER" ]; then
-            echo "::error::Could not read the database name or owner from the API DATABASE_URL."
-            exit 1
+            echo "::warning::Could not read the database name or owner from the API DATABASE_URL."
+            echo "SUPERSET_ROLES_PROVISIONED=false" >> "$GITHUB_ENV"
+            exit 0
           fi
-          SUPERSET_METADATA_PASSWORD="$(heroku config:get SUPERSET_METADATA_PASSWORD --app "$HEROKU_APP_SUPERSET")"
+          SUPERSET_METADATA_PASSWORD="$(heroku config:get SUPERSET_METADATA_PASSWORD --app "$HEROKU_APP_SUPERSET" || true)"
           if [ -z "$SUPERSET_METADATA_PASSWORD" ]; then
             SUPERSET_METADATA_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(36))')"
           fi
