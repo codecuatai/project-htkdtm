@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import {
+  EditCourseDetailsModal,
+  evaluateCourseReadiness,
   readCourseSmartEduMeta,
   saveCourseSmartEduMeta,
 } from '../lecturer/EditCourseDetailsModal'
 import { AdminCourseApprovals } from '../admin/AdminCourseApprovals'
 import { AdminDatasetGovernance } from '../admin/AdminDatasetGovernance'
-import api from '../../services/api'
+import api, { coursesApi, type Course } from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 
 describe('SmartEdu Lecturer Metadata (Module 8)', () => {
@@ -262,5 +264,104 @@ describe('AdminCourseApprovals Search & Reject Validation', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(/quá ngắn|tối thiểu 10 ký tự/i)
     expect(postSpy).not.toHaveBeenCalled()
+  })
+})
+
+const MOCK_EDITABLE_COURSE: Course = {
+  id: 'course-edit-1',
+  title: 'Phân tích dữ liệu với Python & SQL',
+  description: 'Khóa học thực hành phân tích dữ liệu từ cơ bản đến nâng cao.',
+  thumbnail_url: null,
+  price: 499000,
+  category_id: 'cat-1',
+  lecturer_id: 'lec-1',
+  status: 'draft',
+  level: 'beginner',
+  language: 'Tiếng Việt',
+  requirements: 'Biết sử dụng máy tính cơ bản',
+  learning_outcomes: 'Thành thạo Python và SQL cơ bản',
+  tags: 'Python',
+  view_count: 0,
+  rating_avg: 0,
+  rating_count: 0,
+  enrollment_count: 0,
+  materials: [],
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+}
+
+describe('EditCourseDetailsModal Readiness & Metadata Validation', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('evaluateCourseReadiness returns 100% when complete and lists missing items when output_skills or estimated_hours are missing', () => {
+    const complete = evaluateCourseReadiness({
+      title: 'Khóa học Python',
+      description: 'Học Python từ đầu đến thực chiến',
+      output_skills: ['Python'],
+      prerequisites: 'Tư duy logic cơ bản',
+      estimated_hours: 20,
+      level: 'beginner',
+    })
+
+    expect(complete.score).toBe(100)
+    expect(complete.missingItems).toEqual([])
+
+    const incomplete = evaluateCourseReadiness({
+      title: 'Khóa học Python',
+      description: 'Học Python từ đầu đến thực chiến',
+      output_skills: [],
+      prerequisites: 'Tư duy logic cơ bản',
+      estimated_hours: 0,
+      level: 'beginner',
+    })
+
+    expect(incomplete.score).toBe(60)
+    expect(incomplete.missingItems).toHaveLength(2)
+    expect(incomplete.missingItems.some((item) => /output_skills/i.test(item))).toBe(true)
+    expect(incomplete.missingItems.some((item) => /Thời lượng ước tính/i.test(item))).toBe(true)
+  })
+
+  it('preserves saveCourseSmartEduMeta and readCourseSmartEduMeta compatibility with full metadata', () => {
+    const fullMeta = {
+      input_skills: ['Tư duy lập trình', 'Python'],
+      output_skills: ['Phân tích dữ liệu (BI)', 'SQL & Cơ sở dữ liệu'],
+      prerequisites: 'Hoàn thành môn Tin học đại cương',
+      estimated_hours: 24,
+      level: 'intermediate',
+    }
+
+    saveCourseSmartEduMeta('course-full-meta', fullMeta)
+    const loaded = readCourseSmartEduMeta('course-full-meta')
+
+    expect(loaded).toEqual(fullMeta)
+  })
+
+  it('shows inline validation errors and blocks save when estimated_hours is out of range (1-200) or output_skills is empty', () => {
+    const updateSpy = vi.spyOn(coursesApi, 'update')
+
+    render(
+      <EditCourseDetailsModal
+        open
+        course={MOCK_EDITABLE_COURSE}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const hoursInput = screen.getByPlaceholderText('VD: 16')
+    fireEvent.change(hoursInput, { target: { value: '250' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Lưu metadata khóa học/i }))
+
+    const alerts = screen.getAllByRole('alert')
+    expect(alerts.some((el) => /1 đến 200 giờ/i.test(el.textContent || ''))).toBe(true)
+    expect(alerts.some((el) => /kỹ năng đầu ra/i.test(el.textContent || ''))).toBe(true)
+    expect(updateSpy).not.toHaveBeenCalled()
   })
 })
