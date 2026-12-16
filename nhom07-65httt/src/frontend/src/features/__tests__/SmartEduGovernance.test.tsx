@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import {
   readCourseSmartEduMeta,
   saveCourseSmartEduMeta,
 } from '../lecturer/EditCourseDetailsModal'
+import { AdminCourseApprovals } from '../admin/AdminCourseApprovals'
 import { AdminDatasetGovernance } from '../admin/AdminDatasetGovernance'
 import api from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
@@ -136,5 +137,130 @@ describe('AdminDatasetGovernance RBAC (Admin vs Staff)', () => {
       screen.getByRole('button', { name: /Phát hành dataset_version/i })
     ).toBeInTheDocument()
     expect(screen.queryByText(/Bạn đang đăng nhập với quyền/i)).not.toBeInTheDocument()
+  })
+})
+
+const MOCK_APPROVAL_COURSES = [
+  {
+    id: 'course-apr-1',
+    title: 'Python cho Phân tích Dữ liệu',
+    description: 'Khóa học phân tích dữ liệu với Python và Pandas.',
+    lecturer_name: 'Trần Minh Tuấn',
+    price: 499000,
+    level: 'beginner',
+    status: 'pending_review' as const,
+    skills: ['Python', 'Phân tích dữ liệu (BI)'],
+    sections_count: 4,
+    lessons_count: 16,
+    reviewed_by: null,
+    reviewed_at: null,
+    rejection_reason: null,
+    submitted_at: '2026-12-01T08:00:00Z',
+  },
+  {
+    id: 'course-apr-2',
+    title: 'React & Next.js Thực Chiến',
+    description: 'Xây dựng ứng dụng web hiện đại với React 19 và Next.js.',
+    lecturer_name: 'Nguyễn Lan Anh',
+    price: 699000,
+    level: 'intermediate',
+    status: 'pending_review' as const,
+    skills: ['React / Next.js', 'JavaScript / TypeScript'],
+    sections_count: 5,
+    lessons_count: 22,
+    reviewed_by: null,
+    reviewed_at: null,
+    rejection_reason: null,
+    submitted_at: '2026-12-02T09:30:00Z',
+  },
+  {
+    id: 'course-apr-3',
+    title: 'SQL Nâng Cao cho Doanh Nghiệp',
+    description: 'Tối ưu truy vấn SQL và thiết kế Data Warehouse.',
+    lecturer_name: 'Lê Hoàng Nam',
+    price: 550000,
+    level: 'advanced',
+    status: 'published' as const,
+    skills: ['SQL & Cơ sở dữ liệu'],
+    sections_count: 3,
+    lessons_count: 12,
+    reviewed_by: 'Admin SmartEdu',
+    reviewed_at: '2026-11-28T10:00:00Z',
+    rejection_reason: null,
+    submitted_at: '2026-11-27T10:00:00Z',
+  },
+  {
+    id: 'course-apr-4',
+    title: 'Cloud & DevOps Cơ Bản',
+    description: 'Nhập môn Docker và CI/CD.',
+    lecturer_name: 'Phạm Quốc Bảo',
+    price: 399000,
+    level: 'beginner',
+    status: 'rejected' as const,
+    skills: ['Cloud & DevOps'],
+    sections_count: 2,
+    lessons_count: 8,
+    reviewed_by: 'Admin SmartEdu',
+    reviewed_at: '2026-11-25T14:00:00Z',
+    rejection_reason: 'Chưa có bài thực hành Docker Compose cuối khóa.',
+    submitted_at: '2026-11-24T14:00:00Z',
+  },
+]
+
+describe('AdminCourseApprovals Search & Reject Validation', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: { items: MOCK_APPROVAL_COURSES },
+    } as Awaited<ReturnType<typeof api.get>>)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('filters courses accurately by keyword matching title or lecturer name', async () => {
+    render(<AdminCourseApprovals />)
+
+    await screen.findByText('Python cho Phân tích Dữ liệu')
+    expect(screen.getByText('React & Next.js Thực Chiến')).toBeInTheDocument()
+
+    const searchInput = screen.getByPlaceholderText(/Tìm theo tên khóa học hoặc giảng viên/i)
+
+    fireEvent.change(searchInput, { target: { value: 'React' } })
+    expect(screen.getByText('React & Next.js Thực Chiến')).toBeInTheDocument()
+    expect(screen.queryByText('Python cho Phân tích Dữ liệu')).not.toBeInTheDocument()
+
+    fireEvent.change(searchInput, { target: { value: 'Trần Minh Tuấn' } })
+    expect(screen.getByText('Python cho Phân tích Dữ liệu')).toBeInTheDocument()
+    expect(screen.queryByText('React & Next.js Thực Chiến')).not.toBeInTheDocument()
+  })
+
+  it('blocks rejection and shows warning alert when reason is empty or shorter than 10 characters', async () => {
+    const postSpy = vi
+      .spyOn(api, 'post')
+      .mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof api.post>>)
+
+    render(<AdminCourseApprovals />)
+
+    await screen.findByText('Python cho Phân tích Dữ liệu')
+
+    const rejectButtons = screen.getAllByRole('button', { name: /^Từ chối$/i })
+    fireEvent.click(rejectButtons[0])
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    // Empty reason should be blocked
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận từ chối/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/tối thiểu 10 ký tự/i)
+    expect(postSpy).not.toHaveBeenCalled()
+
+    // Reason shorter than 10 characters should also be blocked
+    const reasonInput = screen.getByPlaceholderText(/Thiếu kỹ năng đầu ra/i)
+    fireEvent.change(reasonInput, { target: { value: 'Quá ngắn' } })
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận từ chối/i }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/quá ngắn|tối thiểu 10 ký tự/i)
+    expect(postSpy).not.toHaveBeenCalled()
   })
 })
