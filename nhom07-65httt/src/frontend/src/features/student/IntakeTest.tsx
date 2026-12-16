@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   RotateCcw,
+  Save,
   Sparkles,
   Target,
 } from 'lucide-react'
@@ -17,6 +18,7 @@ import { useAppStore } from '../../stores/appStore'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
+import { Progress } from '../../components/ui/Progress'
 import { useToast } from '../../components/ui/useToast'
 import { cn } from '../../utils/cn'
 
@@ -84,17 +86,97 @@ export function getIntakeStorageKey(userKey?: string) {
   return `smartedu_intake_result_${userKey || 'guest'}`
 }
 
+export type IntakeDraftAnswers = Record<string, number>
+
+const INTAKE_DRAFT_STORAGE_PREFIX = 'smartedu_intake_draft_'
+
+export function getIntakeDraftStorageKey(userKey?: string): string {
+  return `${INTAKE_DRAFT_STORAGE_PREFIX}${userKey || 'guest'}`
+}
+
+function getIntakeStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+function sanitizeIntakeDraft(value: unknown): IntakeDraftAnswers {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const cleaned: IntakeDraftAnswers = {}
+  for (const [questionId, optionIndex] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof optionIndex === 'number' && Number.isInteger(optionIndex) && optionIndex >= 0) {
+      cleaned[questionId] = optionIndex
+    }
+  }
+  return cleaned
+}
+
+export function saveIntakeDraft(userKey: string | undefined, answers: IntakeDraftAnswers): void {
+  const storage = getIntakeStorage()
+  if (!storage) return
+  const cleaned = sanitizeIntakeDraft(answers)
+  try {
+    if (Object.keys(cleaned).length === 0) {
+      storage.removeItem(getIntakeDraftStorageKey(userKey))
+      return
+    }
+    storage.setItem(
+      getIntakeDraftStorageKey(userKey),
+      JSON.stringify({ answers: cleaned, updated_at: new Date().toISOString() })
+    )
+  } catch {
+    // Bỏ qua khi localStorage bị khóa hoặc đầy dung lượng
+  }
+}
+
+export function readIntakeDraft(userKey?: string): IntakeDraftAnswers | null {
+  const storage = getIntakeStorage()
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(getIntakeDraftStorageKey(userKey))
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    const candidate =
+      parsed && typeof parsed === 'object' && 'answers' in parsed
+        ? (parsed as { answers: unknown }).answers
+        : parsed
+    const cleaned = sanitizeIntakeDraft(candidate)
+    return Object.keys(cleaned).length > 0 ? cleaned : null
+  } catch {
+    return null
+  }
+}
+
+export function clearIntakeDraft(userKey?: string): void {
+  const storage = getIntakeStorage()
+  if (!storage) return
+  try {
+    storage.removeItem(getIntakeDraftStorageKey(userKey))
+  } catch {
+    // Bỏ qua khi localStorage bị khóa
+  }
+}
+
 export function IntakeTest() {
   const router = useRouter()
   const toast = useToast()
   const user = useAppStore((s) => s.auth.user)
-  const storageKey = getIntakeStorageKey(user?.email || user?.id)
+  const userKey = user?.email || user?.id
+  const storageKey = getIntakeStorageKey(userKey)
 
   const [step, setStep] = useState<'intro' | 'quiz' | 'result'>('intro')
   const [questions, setQuestions] = useState<Question[]>(INTAKE_QUESTIONS)
   const [usingServerQuestions, setUsingServerQuestions] = useState(false)
   const [currentIndex, setCurrentIndex] = useState(0)
-  const [answers, setAnswers] = useState<Record<string, number>>({})
+  const [answers, setAnswers] = useState<IntakeDraftAnswers>(
+    () => readIntakeDraft(user?.email || user?.id) || {}
+  )
+  const [draftRestored, setDraftRestored] = useState<boolean>(
+    () => Boolean(readIntakeDraft(user?.email || user?.id))
+  )
   const [result, setResult] = useState<IntakeTestResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -152,14 +234,16 @@ export function IntakeTest() {
   }, [storageKey])
 
   const currentQuestion = questions[currentIndex] || questions[0]
-  const answeredCount = Object.keys(answers).length
-  const progressPct = Math.round(((currentIndex + 1) / questions.length) * 100)
+  const answeredCount = questions.filter((q) => typeof answers[String(q.id)] === 'number').length
+  const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0
 
   const handleSelectOption = (optionIndex: number) => {
-    setAnswers((prev) => ({
-      ...prev,
+    const next = {
+      ...answers,
       [String(currentQuestion.id)]: optionIndex,
-    }))
+    }
+    setAnswers(next)
+    saveIntakeDraft(userKey, next)
   }
 
   const handleSubmit = async () => {
@@ -185,6 +269,8 @@ export function IntakeTest() {
         } catch {
           // Ignore storage quota errors
         }
+        clearIntakeDraft(userKey)
+        setDraftRestored(false)
         setResult(serverResult)
         setStep('result')
         toast({ type: 'success', title: 'Đã chấm điểm & cập nhật hồ sơ năng lực!' })
@@ -229,13 +315,22 @@ export function IntakeTest() {
       // Ignore storage quota errors
     }
 
+    clearIntakeDraft(userKey)
+    setDraftRestored(false)
     setResult(newResult)
     setStep('result')
     toast({ type: 'success', title: 'Đã hoàn thành bài kiểm tra đầu vào!' })
   }
 
   const handleStartOver = () => {
+    clearIntakeDraft(userKey)
     setAnswers({})
+    setDraftRestored(false)
+    setCurrentIndex(0)
+    setStep('quiz')
+  }
+
+  const handleResumeDraft = () => {
     setCurrentIndex(0)
     setStep('quiz')
   }
@@ -270,10 +365,35 @@ export function IntakeTest() {
             </div>
           </div>
 
+          {answeredCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-surface-elevated/90 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info" label="Đã khôi phục bài làm nháp" />
+                <span className="text-muted-foreground">
+                  Bạn đã hoàn thành <strong className="text-foreground">{answeredCount}/{questions.length}</strong> câu hỏi.
+                </span>
+              </div>
+              <Button size="sm" variant="ghost" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={handleStartOver}>
+                Làm lại từ đầu
+              </Button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3 pt-3">
-            <Button onClick={handleStartOver} icon={<ClipboardCheck className="h-4 w-4" />}>
-              {result ? 'Làm lại bài kiểm tra' : 'Bắt đầu làm bài ngay'}
-            </Button>
+            {answeredCount > 0 ? (
+              <>
+                <Button onClick={handleResumeDraft} icon={<ClipboardCheck className="h-4 w-4" />}>
+                  Tiếp tục bài làm nháp
+                </Button>
+                <Button variant="outline" onClick={handleStartOver} icon={<RotateCcw className="h-4 w-4" />}>
+                  Làm lại từ đầu
+                </Button>
+              </>
+            ) : (
+              <Button onClick={handleStartOver} icon={<ClipboardCheck className="h-4 w-4" />}>
+                {result ? 'Làm lại bài kiểm tra' : 'Bắt đầu làm bài ngay'}
+              </Button>
+            )}
             {result && (
               <Button variant="outline" onClick={() => setStep('result')}>
                 Xem lại kết quả gần nhất
@@ -339,20 +459,44 @@ export function IntakeTest() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 animate-fade-in font-body">
+      {(draftRestored || answeredCount > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {draftRestored ? (
+              <Badge variant="info" label="Đã khôi phục bài làm nháp" />
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Save className="h-3.5 w-3.5 text-primary" />
+                Bài làm đang được tự động lưu nháp
+              </span>
+            )}
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<RotateCcw className="h-3.5 w-3.5" />}
+            onClick={handleStartOver}
+          >
+            Làm lại từ đầu
+          </Button>
+        </div>
+      )}
+
       {/* Progress Header */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
           <span>
             Câu {currentIndex + 1} / {questions.length} · <strong className="text-foreground">{currentQuestion.topic}</strong>
           </span>
-          <span className="tabular-nums">{progressPct}%</span>
+          <span className="tabular-nums text-foreground font-semibold">
+            {answeredCount} / {questions.length} câu đã hoàn thành ({progressPct}%)
+          </span>
         </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full rounded-full bg-primary transition-all duration-300"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
+        <Progress
+          value={progressPct}
+          size="md"
+          variant={progressPct === 100 ? 'success' : 'default'}
+        />
       </div>
 
       {/* Question Card */}
