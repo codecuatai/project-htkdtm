@@ -278,12 +278,13 @@ services:
         NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
         NEXT_PUBLIC_FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
         NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION: ${FACEBOOK_GRAPH_API_VERSION:-v27.0}
+        NEXT_PUBLIC_PAYMENT_QR_ORIGIN: ${NEXT_PUBLIC_PAYMENT_QR_ORIGIN:-}
         INTERNAL_API_URL: http://api:8000
     restart: unless-stopped
     environment:
       INTERNAL_API_URL: http://api:8000
     ports:
-      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
+      - "${WEB_HOST_PORT:-3000}:3000"
     depends_on:
       api:
         condition: service_healthy
