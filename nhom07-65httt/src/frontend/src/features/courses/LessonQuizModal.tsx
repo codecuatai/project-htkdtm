@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Play,
   RotateCcw,
+  Save,
   Trophy,
   XCircle,
 } from 'lucide-react'
@@ -35,6 +36,87 @@ interface LessonQuizModalProps {
 
 type ModalView = 'overview' | 'taking' | 'result'
 
+export type QuizDraftAnswers = Record<string, string[]>
+
+const QUIZ_DRAFT_STORAGE_PREFIX = 'smartedu_quiz_draft_'
+
+export function getQuizDraftKey(lessonId: string, quizId?: string | null): string {
+  return `${QUIZ_DRAFT_STORAGE_PREFIX}${quizId || 'quiz'}_${lessonId}`
+}
+
+function getDraftStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+function sanitizeDraftAnswers(value: unknown): QuizDraftAnswers {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: QuizDraftAnswers = {}
+  for (const [questionId, answers] of Object.entries(value as Record<string, unknown>)) {
+    if (!Array.isArray(answers)) continue
+    const cleaned = answers.filter((item): item is string => typeof item === 'string')
+    if (cleaned.length > 0) result[questionId] = cleaned
+  }
+  return result
+}
+
+export function saveQuizDraft(
+  lessonId: string,
+  quizId: string | null | undefined,
+  answers: QuizDraftAnswers
+): void {
+  const storage = getDraftStorage()
+  if (!storage || !lessonId) return
+  const cleaned = sanitizeDraftAnswers(answers)
+  try {
+    if (Object.keys(cleaned).length === 0) {
+      storage.removeItem(getQuizDraftKey(lessonId, quizId))
+      return
+    }
+    storage.setItem(
+      getQuizDraftKey(lessonId, quizId),
+      JSON.stringify({ answers: cleaned, updated_at: new Date().toISOString() })
+    )
+  } catch {
+    // Bỏ qua khi localStorage bị khóa hoặc đầy dung lượng
+  }
+}
+
+export function readQuizDraft(
+  lessonId: string,
+  quizId: string | null | undefined
+): QuizDraftAnswers | null {
+  const storage = getDraftStorage()
+  if (!storage || !lessonId) return null
+  try {
+    const raw = storage.getItem(getQuizDraftKey(lessonId, quizId))
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    const answers = sanitizeDraftAnswers(
+      parsed && typeof parsed === 'object' && 'answers' in parsed
+        ? (parsed as { answers: unknown }).answers
+        : null
+    )
+    return Object.keys(answers).length > 0 ? answers : null
+  } catch {
+    return null
+  }
+}
+
+export function clearQuizDraft(lessonId: string, quizId: string | null | undefined): void {
+  const storage = getDraftStorage()
+  if (!storage || !lessonId) return
+  try {
+    storage.removeItem(getQuizDraftKey(lessonId, quizId))
+  } catch {
+    // Bỏ qua khi localStorage bị khóa
+  }
+}
+
 export function LessonQuizModal({
   open,
   onClose,
@@ -56,6 +138,9 @@ export function LessonQuizModal({
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string[]>>({})
   const [timeLeftSeconds, setTimeLeftSeconds] = useState<number | null>(null)
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0)
+
+  // Draft state
+  const [draftRestored, setDraftRestored] = useState(false)
 
   // Result state
   const [lastResult, setLastResult] = useState<QuizAttemptResult | null>(null)
@@ -90,6 +175,7 @@ export function LessonQuizModal({
       setSelectedAnswers({})
       setLastResult(null)
       setCurrentAttempt(null)
+      setDraftRestored(false)
       loadQuizData()
     }
   }, [open, loadQuizData])
@@ -104,6 +190,8 @@ export function LessonQuizModal({
       }))
 
       const res = await quizzesApi.submitAttempt(lessonId, currentAttempt.id, answersPayload)
+      clearQuizDraft(lessonId, quiz?.id)
+      setDraftRestored(false)
       setLastResult(res.data)
       setView('result')
 
@@ -129,7 +217,13 @@ export function LessonQuizModal({
     } finally {
       setSubmitting(false)
     }
-  }, [currentAttempt, selectedAnswers, lessonId, toast, onQuizCompleted])
+  }, [currentAttempt, selectedAnswers, lessonId, quiz, toast, onQuizCompleted])
+
+  // Persist answers as a local draft while taking the quiz (survives F5)
+  useEffect(() => {
+    if (view !== 'taking' || !quiz) return
+    saveQuizDraft(lessonId, quiz.id, selectedAnswers)
+  }, [view, quiz, lessonId, selectedAnswers])
 
   // Timer countdown
   useEffect(() => {
@@ -164,7 +258,17 @@ export function LessonQuizModal({
     try {
       const res = await quizzesApi.startAttempt(lessonId)
       setCurrentAttempt(res.data)
-      setSelectedAnswers({})
+      const draft = readQuizDraft(lessonId, quiz.id)
+      const validQuestionIds = new Set((quiz.questions || []).map((q) => q.id))
+      const restored: QuizDraftAnswers = {}
+      if (draft) {
+        for (const [questionId, answers] of Object.entries(draft)) {
+          if (validQuestionIds.has(questionId)) restored[questionId] = answers
+        }
+      }
+      const hasRestored = Object.keys(restored).length > 0
+      setSelectedAnswers(restored)
+      setDraftRestored(hasRestored)
       setActiveQuestionIndex(0)
       if (quiz.duration_mins && quiz.duration_mins > 0) {
         setTimeLeftSeconds(quiz.duration_mins * 60)
@@ -205,6 +309,18 @@ export function LessonQuizModal({
   }
 
   const answeredCount = questions.filter((q) => (selectedAnswers[q.id] || []).length > 0).length
+
+  const hasSavedDraft = useMemo(
+    () => (view === 'overview' && quiz ? Boolean(readQuizDraft(lessonId, quiz.id)) : false),
+    [view, quiz, lessonId]
+  )
+
+  const handleResetDraft = () => {
+    clearQuizDraft(lessonId, quiz?.id)
+    setSelectedAnswers({})
+    setDraftRestored(false)
+    setActiveQuestionIndex(0)
+  }
 
   return (
     <Modal
@@ -303,6 +419,15 @@ export function LessonQuizModal({
                 </div>
               </div>
             </div>
+
+            {hasSavedDraft && canAttempt && questions.length > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs text-foreground">
+                <Save className="h-4 w-4 shrink-0 text-primary mt-0.5" />
+                <span>
+                  Bạn có bài làm nháp chưa nộp. Đáp án đã chọn sẽ được tự động khôi phục khi bắt đầu làm bài.
+                </span>
+              </div>
+            )}
 
             {/* Attempts History */}
             {attempts.length > 0 && (
@@ -417,8 +542,39 @@ export function LessonQuizModal({
               </div>
             </div>
 
+            {(draftRestored || answeredCount > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {draftRestored ? (
+                    <Badge variant="info" label="Đã khôi phục bài làm nháp" />
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <Save className="h-3.5 w-3.5 text-primary" />
+                      Đáp án đang được tự động lưu nháp
+                    </span>
+                  )}
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<RotateCcw className="h-3.5 w-3.5" />}
+                  onClick={handleResetDraft}
+                >
+                  Làm lại từ đầu
+                </Button>
+              </div>
+            )}
+
             {/* Progress bar */}
-            <Progress value={Math.round((answeredCount / Math.max(1, questions.length)) * 100)} />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-muted-foreground">Tiến độ trả lời</span>
+                <span className="font-semibold tabular-nums text-foreground">
+                  {answeredCount} / {questions.length} câu đã chọn
+                </span>
+              </div>
+              <Progress value={Math.round((answeredCount / Math.max(1, questions.length)) * 100)} />
+            </div>
 
             {/* Question Quick Jump Pills */}
             <div className="flex flex-wrap gap-1.5 py-1">
