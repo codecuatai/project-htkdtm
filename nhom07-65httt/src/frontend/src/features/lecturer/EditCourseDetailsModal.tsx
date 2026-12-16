@@ -1,6 +1,14 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Eye, EyeOff } from 'lucide-react'
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Eye,
+  EyeOff,
+  Sparkles,
+} from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -37,6 +45,18 @@ const LEVEL_OPTIONS = [
   { value: 'intermediate', label: 'Trung cấp (Intermediate)' },
   { value: 'advanced', label: 'Nâng cao (Advanced)' },
 ]
+
+const POPULAR_SKILL_SUGGESTIONS = [
+  'Python',
+  'SQL & Cơ sở dữ liệu',
+  'React / Next.js',
+  'Phân tích dữ liệu (BI)',
+  'Machine Learning',
+  'Cloud & Docker',
+]
+
+const MIN_ESTIMATED_HOURS = 1
+const MAX_ESTIMATED_HOURS = 200
 
 export function readCourseSmartEduMeta(courseId: string): SmartEduCourseMetadata | null {
   if (typeof window === 'undefined') return null
@@ -130,6 +150,11 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
   const [learningOutcomes, setLearningOutcomes] = useState(course.learning_outcomes || '')
   const [tags, setTags] = useState(course.tags || '')
   const [showPreview, setShowPreview] = useState(false)
+  const [validationErrors, setValidationErrors] = useState<{
+    estimatedHours?: string
+    outputSkills?: string
+    general?: string
+  }>({})
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -156,6 +181,27 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
     }
   }
 
+  const addSkillUnique = (list: string[], setList: (next: string[]) => void, skill: string) => {
+    if (!list.includes(skill)) {
+      setList([...list, skill])
+    }
+  }
+
+  const availableInputSkills = useMemo(
+    () => Array.from(new Set([...SKILL_TAXONOMY, ...inputSkills])),
+    [inputSkills]
+  )
+
+  const availableOutputSkills = useMemo(
+    () => Array.from(new Set([...SKILL_TAXONOMY, ...outputSkills])),
+    [outputSkills]
+  )
+
+  const handleClose = () => {
+    setValidationErrors({})
+    onClose()
+  }
+
   const readiness = useMemo(
     () =>
       evaluateCourseReadiness({
@@ -170,27 +216,44 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
   )
 
   const save = async () => {
+    const nextErrors: {
+      estimatedHours?: string
+      outputSkills?: string
+      general?: string
+    } = {}
+
     if (!title.trim()) {
-      toasts.add({ type: 'error', title: 'Vui lòng nhập tên khóa học' })
-      return
+      nextErrors.general = 'Vui lòng nhập tên khóa học.'
     }
 
     const parsedPrice = Number(price)
-    if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
-      toasts.add({ type: 'error', title: 'Giá học phí không hợp lệ' })
-      return
+    if (!nextErrors.general && (Number.isNaN(parsedPrice) || parsedPrice < 0)) {
+      nextErrors.general = 'Giá học phí không hợp lệ.'
     }
 
     const parsedHours = Number(estimatedHours)
-    if (Number.isNaN(parsedHours) || parsedHours <= 0) {
-      toasts.add({ type: 'error', title: 'Thời lượng ước tính phải lớn hơn 0 giờ' })
-      return
+    if (
+      !Number.isFinite(parsedHours) ||
+      parsedHours < MIN_ESTIMATED_HOURS ||
+      parsedHours > MAX_ESTIMATED_HOURS
+    ) {
+      nextErrors.estimatedHours = `Thời lượng ước tính phải nằm trong khoảng từ ${MIN_ESTIMATED_HOURS} đến ${MAX_ESTIMATED_HOURS} giờ.`
     }
 
     if (outputSkills.length === 0) {
-      toasts.add({ type: 'error', title: 'Vui lòng chọn ít nhất 1 kỹ năng đầu ra theo taxonomy' })
+      nextErrors.outputSkills =
+        'Vui lòng chọn ít nhất 1 kỹ năng đầu ra (output_skills) trước khi lưu.'
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setValidationErrors(nextErrors)
+      const firstError =
+        nextErrors.general || nextErrors.estimatedHours || nextErrors.outputSkills || 'Dữ liệu chưa hợp lệ.'
+      toasts.add({ type: 'error', title: firstError })
       return
     }
+
+    setValidationErrors({})
 
     const mergedTags = Array.from(
       new Set([
@@ -235,13 +298,13 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title="Chỉnh sửa khóa học nội bộ (Chuẩn Metadata SmartEdu)"
       description="Điền đầy đủ kỹ năng đầu vào/đầu ra theo taxonomy, điều kiện tiên quyết, cấp độ và thời lượng trước khi gửi Admin duyệt mở bán."
       size="3xl"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={handleClose}>
             Hủy
           </Button>
           <Button onClick={save} loading={saving}>
@@ -251,6 +314,15 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
       }
     >
       <div className="grid gap-5 max-h-[70vh] overflow-y-auto pr-1">
+        {validationErrors.general && (
+          <p
+            role="alert"
+            className="flex items-start gap-1.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{validationErrors.general}</span>
+          </p>
+        )}
         {/* Readiness Score & Metadata Checklist */}
         <Card padding="md" className="space-y-3 bg-muted/30">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -389,11 +461,31 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="text-sm font-medium text-foreground">Tên khóa học *</label>
-            <Input value={title} onChange={setTitle} className="mt-2" />
+            <Input
+              value={title}
+              onChange={(val) => {
+                setTitle(val)
+                if (validationErrors.general) {
+                  setValidationErrors((prev) => ({ ...prev, general: undefined }))
+                }
+              }}
+              className="mt-2"
+            />
           </div>
           <div>
             <label className="text-sm font-medium text-foreground">Giá học phí (VNĐ)</label>
-            <Input type="number" value={price} onChange={setPrice} className="mt-2" min={0} />
+            <Input
+              type="number"
+              value={price}
+              onChange={(val) => {
+                setPrice(val)
+                if (validationErrors.general) {
+                  setValidationErrors((prev) => ({ ...prev, general: undefined }))
+                }
+              }}
+              className="mt-2"
+              min={0}
+            />
           </div>
           <div>
             <label className="text-sm font-medium text-foreground">Cấp độ (Level) *</label>
@@ -410,15 +502,32 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
             </select>
           </div>
           <div>
-            <label className="text-sm font-medium text-foreground">Thời lượng ước tính (giờ) *</label>
+            <label className="text-sm font-medium text-foreground">
+              Thời lượng ước tính (giờ) * ({MIN_ESTIMATED_HOURS}–{MAX_ESTIMATED_HOURS} giờ)
+            </label>
             <Input
               type="number"
               value={estimatedHours}
-              onChange={setEstimatedHours}
+              onChange={(val) => {
+                setEstimatedHours(val)
+                if (validationErrors.estimatedHours) {
+                  setValidationErrors((prev) => ({ ...prev, estimatedHours: undefined }))
+                }
+              }}
               className="mt-2"
-              min={1}
+              min={MIN_ESTIMATED_HOURS}
+              max={MAX_ESTIMATED_HOURS}
               placeholder="VD: 16"
             />
+            {validationErrors.estimatedHours && (
+              <p
+                role="alert"
+                className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-destructive"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>{validationErrors.estimatedHours}</span>
+              </p>
+            )}
           </div>
           <div>
             <label className="text-sm font-medium text-foreground">Ngôn ngữ</label>
@@ -431,8 +540,34 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
           <label className="text-sm font-medium text-foreground">
             Kỹ năng đầu vào (Taxonomy) — Học viên nên biết trước
           </label>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-2">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              Gợi ý nhanh:
+            </span>
+            {POPULAR_SKILL_SUGGESTIONS.map((skill) => {
+              const added = inputSkills.includes(skill)
+              return (
+                <button
+                  key={`quick-in-${skill}`}
+                  type="button"
+                  disabled={added}
+                  onClick={() => addSkillUnique(inputSkills, setInputSkills, skill)}
+                  className={cn(
+                    'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all',
+                    added
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 cursor-default'
+                      : 'border-border bg-background text-foreground hover:border-amber-500/50'
+                  )}
+                >
+                  {added ? '✓ ' : '+ '}
+                  {skill}
+                </button>
+              )
+            })}
+          </div>
           <div className="flex flex-wrap gap-2">
-            {SKILL_TAXONOMY.map((skill) => {
+            {availableInputSkills.map((skill) => {
               const selected = inputSkills.includes(skill)
               return (
                 <button
@@ -459,14 +594,50 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
           <label className="text-sm font-medium text-foreground">
             Kỹ năng đầu ra (Taxonomy) * — Bắt buộc để AI gợi ý & dựng Roadmap
           </label>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-2">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
+              Gợi ý nhanh:
+            </span>
+            {POPULAR_SKILL_SUGGESTIONS.map((skill) => {
+              const added = outputSkills.includes(skill)
+              return (
+                <button
+                  key={`quick-out-${skill}`}
+                  type="button"
+                  disabled={added}
+                  onClick={() => {
+                    addSkillUnique(outputSkills, setOutputSkills, skill)
+                    if (validationErrors.outputSkills) {
+                      setValidationErrors((prev) => ({ ...prev, outputSkills: undefined }))
+                    }
+                  }}
+                  className={cn(
+                    'rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all',
+                    added
+                      ? 'border-primary/40 bg-primary/10 text-primary cursor-default'
+                      : 'border-border bg-background text-foreground hover:border-primary/50'
+                  )}
+                >
+                  {added ? '✓ ' : '+ '}
+                  {skill}
+                </button>
+              )
+            })}
+          </div>
           <div className="flex flex-wrap gap-2">
-            {SKILL_TAXONOMY.map((skill) => {
+            {availableOutputSkills.map((skill) => {
               const selected = outputSkills.includes(skill)
               return (
                 <button
                   key={`out-${skill}`}
                   type="button"
-                  onClick={() => toggleSkill(outputSkills, setOutputSkills, skill)}
+                  onClick={() => {
+                    toggleSkill(outputSkills, setOutputSkills, skill)
+                    if (validationErrors.outputSkills) {
+                      setValidationErrors((prev) => ({ ...prev, outputSkills: undefined }))
+                    }
+                  }}
                   className={cn(
                     'rounded-lg border px-2.5 py-1 text-xs font-medium transition-all',
                     selected
@@ -480,6 +651,15 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
               )
             })}
           </div>
+          {validationErrors.outputSkills && (
+            <p
+              role="alert"
+              className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-destructive"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>{validationErrors.outputSkills}</span>
+            </p>
+          )}
         </div>
 
         <div>
