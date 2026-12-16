@@ -3,9 +3,11 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  AlertCircle,
   BookOpen,
   CheckCircle2,
   Clock,
+  Download,
   Eye,
   Layers,
   RefreshCw,
@@ -48,6 +50,25 @@ interface ApprovalCourseItem {
   submitted_at: string | null
 }
 
+const MIN_REJECT_REASON_LENGTH = 10
+
+function escapeCsvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`
+}
+
+function getStatusLabel(status: ApprovalStatus): string {
+  switch (status) {
+    case 'published':
+      return 'Đã duyệt mở bán'
+    case 'pending_review':
+      return 'Chờ duyệt'
+    case 'rejected':
+      return 'Đã từ chối'
+    default:
+      return 'Chưa gửi duyệt'
+  }
+}
+
 export function AdminCourseApprovals() {
   const toasts = useAppStore((s) => s.toasts)
   const [items, setItems] = useState<ApprovalCourseItem[]>([])
@@ -60,6 +81,7 @@ export function AdminCourseApprovals() {
   const [previewTarget, setPreviewTarget] = useState<ApprovalCourseItem | null>(null)
   const [rejectTarget, setRejectTarget] = useState<ApprovalCourseItem | null>(null)
   const [rejectReason, setRejectReason] = useState('')
+  const [rejectError, setRejectError] = useState<string | null>(null)
 
   const loadApprovals = useCallback(async () => {
     setLoading(true)
@@ -136,23 +158,43 @@ export function AdminCourseApprovals() {
     }
   }
 
+  const openRejectModal = (item: ApprovalCourseItem) => {
+    setRejectTarget(item)
+    setRejectReason('')
+    setRejectError(null)
+  }
+
+  const closeRejectModal = () => {
+    setRejectTarget(null)
+    setRejectReason('')
+    setRejectError(null)
+  }
+
   const handleConfirmReject = async () => {
     if (!rejectTarget) return
     if (rejectTarget.status !== 'pending_review') return
     const reason = rejectReason.trim()
     if (!reason) {
-      toasts.add({ type: 'error', title: 'Vui lòng nhập lý do từ chối duyệt khóa học' })
+      const message = `Vui lòng nhập lý do từ chối duyệt khóa học (tối thiểu ${MIN_REJECT_REASON_LENGTH} ký tự).`
+      setRejectError(message)
+      toasts.add({ type: 'error', title: message })
+      return
+    }
+    if (reason.length < MIN_REJECT_REASON_LENGTH) {
+      const message = `Lý do từ chối quá ngắn (${reason.length}/${MIN_REJECT_REASON_LENGTH} ký tự). Vui lòng nhập tối thiểu ${MIN_REJECT_REASON_LENGTH} ký tự.`
+      setRejectError(message)
+      toasts.add({ type: 'error', title: message })
       return
     }
 
+    setRejectError(null)
     setProcessingId(rejectTarget.id)
     try {
       await api.post(`/admin/courses/${rejectTarget.id}/reject`, { reason })
       const rejectedTitle = rejectTarget.title
       await loadApprovals()
       toasts.add({ type: 'info', title: `Đã từ chối khóa "${rejectedTitle}"` })
-      setRejectTarget(null)
-      setRejectReason('')
+      closeRejectModal()
     } catch (error) {
       const apiError = error as { response?: { data?: { detail?: string } } }
       toasts.add({
@@ -170,6 +212,55 @@ export function AdminCourseApprovals() {
   const formatTime = (iso: string | null) =>
     iso ? new Date(iso).toLocaleString('vi-VN') : '—'
 
+  const handleExportCsv = () => {
+    if (filteredItems.length === 0) return
+
+    const headers = [
+      'course_id',
+      'title',
+      'lecturer_name',
+      'level',
+      'price_vnd',
+      'status',
+      'reviewed_by',
+      'reviewed_or_submitted_at',
+      'rejection_reason',
+    ]
+
+    const rows = filteredItems.map((item) => [
+      item.id,
+      item.title,
+      item.lecturer_name,
+      item.level,
+      String(item.price),
+      getStatusLabel(item.status),
+      item.reviewed_by || 'Chưa duyệt',
+      formatTime(item.reviewed_at || item.submitted_at),
+      item.rejection_reason || '',
+    ])
+
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((row) => row.map((cell) => escapeCsvCell(String(cell))).join(','))
+        .join('\r\n')
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `course-approvals-${filter}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+
+    toasts.add({
+      type: 'success',
+      title: `Đã xuất lịch sử duyệt (${filteredItems.length} khóa học) ra file CSV`,
+    })
+  }
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -183,15 +274,26 @@ export function AdminCourseApprovals() {
             Kiểm tra metadata chuẩn SmartEdu trước khi mở bán. Ghi nhận đầy đủ trạng thái, người duyệt, thời điểm và lý do từ chối.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={loadApprovals}
-          disabled={loading}
-          icon={<RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />}
-        >
-          Làm mới
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={loading || filteredItems.length === 0}
+            icon={<Download className="h-4 w-4" />}
+          >
+            Xuất lịch sử CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadApprovals}
+            disabled={loading}
+            icon={<RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />}
+          >
+            Làm mới
+          </Button>
+        </div>
       </div>
 
       {/* Quick Status Stats Bar */}
@@ -389,10 +491,7 @@ export function AdminCourseApprovals() {
                       variant="outline"
                       disabled={processingId === item.id}
                       icon={<XCircle className="h-4 w-4 text-destructive" />}
-                      onClick={() => {
-                        setRejectTarget(item)
-                        setRejectReason('')
-                      }}
+                      onClick={() => openRejectModal(item)}
                     >
                       Từ chối
                     </Button>
@@ -431,8 +530,7 @@ export function AdminCourseApprovals() {
                   onClick={() => {
                     const target = previewTarget
                     setPreviewTarget(null)
-                    setRejectTarget(target)
-                    setRejectReason('')
+                    openRejectModal(target)
                   }}
                 >
                   Từ chối
@@ -576,7 +674,7 @@ export function AdminCourseApprovals() {
       {/* Reject Reason Modal */}
       <Modal
         open={Boolean(rejectTarget)}
-        onClose={() => setRejectTarget(null)}
+        onClose={closeRejectModal}
         title="Từ chối duyệt khóa học nội bộ"
         description={
           rejectTarget
@@ -585,7 +683,7 @@ export function AdminCourseApprovals() {
         }
         footer={
           <>
-            <Button variant="ghost" onClick={() => setRejectTarget(null)}>
+            <Button variant="ghost" onClick={closeRejectModal}>
               Hủy
             </Button>
             <Button
@@ -599,13 +697,34 @@ export function AdminCourseApprovals() {
         }
       >
         <div className="space-y-2">
-          <label className="text-sm font-medium text-foreground">Lý do từ chối *</label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-sm font-medium text-foreground">Lý do từ chối *</label>
+            <span
+              className={cn(
+                'text-xs tabular-nums',
+                rejectReason.trim().length >= MIN_REJECT_REASON_LENGTH
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-muted-foreground'
+              )}
+            >
+              Tối thiểu {MIN_REJECT_REASON_LENGTH} ký tự ({rejectReason.trim().length}/{MIN_REJECT_REASON_LENGTH})
+            </span>
+          </div>
           <Textarea
             value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
+            onChange={(e) => {
+              setRejectReason(e.target.value)
+              if (rejectError) setRejectError(null)
+            }}
             placeholder="VD: Thiếu kỹ năng đầu ra theo taxonomy hoặc chưa đủ bài kiểm tra cuối khóa..."
             className="min-h-28"
           />
+          {rejectError && (
+            <p role="alert" className="flex items-start gap-1.5 text-xs font-medium text-destructive">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>{rejectError}</span>
+            </p>
+          )}
         </div>
       </Modal>
     </div>
