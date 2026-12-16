@@ -10,7 +10,9 @@ import {
   Lock,
   RefreshCw,
   Rocket,
+  Search,
   ShieldCheck,
+  X,
 } from 'lucide-react'
 import api from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
@@ -21,6 +23,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
 
 type BatchStatus = 'staging' | 'reviewed' | 'published'
+type QualityFilter = 'all' | 'flagged' | 'clean'
 
 interface StagingRecord {
   id: string
@@ -133,6 +136,8 @@ export function AdminDatasetGovernance() {
   const [loading, setLoading] = useState(true)
   const [workingId, setWorkingId] = useState<string | null>(null)
   const [isFallback, setIsFallback] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [qualityFilter, setQualityFilter] = useState<QualityFilter>('all')
 
   const loadBatches = useCallback(async () => {
     setLoading(true)
@@ -172,6 +177,31 @@ export function AdminDatasetGovernance() {
     () => (selectedBatch ? getBatchQualityStats(selectedBatch) : null),
     [selectedBatch]
   )
+
+  const recordCounts = useMemo(() => {
+    const records = selectedBatch?.records ?? []
+    const flagged = records.filter((rec) => rec.quality_flags.length > 0).length
+    return {
+      all: records.length,
+      flagged,
+      clean: records.length - flagged,
+    }
+  }, [selectedBatch])
+
+  const filteredRecords = useMemo(() => {
+    const records = selectedBatch?.records ?? []
+    const query = searchQuery.trim().toLowerCase()
+
+    return records.filter((rec) => {
+      if (qualityFilter === 'flagged' && rec.quality_flags.length === 0) return false
+      if (qualityFilter === 'clean' && rec.quality_flags.length > 0) return false
+      if (!query) return true
+      return (
+        rec.title.toLowerCase().includes(query) ||
+        rec.source_platform.toLowerCase().includes(query)
+      )
+    })
+  }, [selectedBatch, searchQuery, qualityFilter])
 
   const handleMarkReviewed = async (batch: CrawlBatch) => {
     setWorkingId(batch.id)
@@ -472,10 +502,63 @@ export function AdminDatasetGovernance() {
                 </div>
 
                 {/* Staging Records Table */}
-                <div className="space-y-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Bản ghi Staging & Đối chiếu nguồn ({selectedBatch.records.length})
-                  </h3>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Bản ghi Staging & Đối chiếu nguồn ({filteredRecords.length}/{recordCounts.all})
+                    </h3>
+                    <span className="text-xs text-muted-foreground">
+                      Khớp bộ lọc: <strong className="text-foreground">{filteredRecords.length}</strong> / {recordCounts.all} bản ghi
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Tìm theo tên khóa học hoặc nền tảng nguồn..."
+                        aria-label="Tìm kiếm bản ghi staging"
+                        className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Xóa từ khóa tìm kiếm"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant={qualityFilter === 'all' ? 'primary' : 'outline'}
+                        onClick={() => setQualityFilter('all')}
+                      >
+                        Tất cả ({recordCounts.all})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={qualityFilter === 'flagged' ? 'primary' : 'outline'}
+                        onClick={() => setQualityFilter('flagged')}
+                      >
+                        Có cờ lỗi (quality_flags) ({recordCounts.flagged})
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={qualityFilter === 'clean' ? 'primary' : 'outline'}
+                        onClick={() => setQualityFilter('clean')}
+                      >
+                        Đạt chuẩn ({recordCounts.clean})
+                      </Button>
+                    </div>
+                  </div>
 
                   <div className="overflow-x-auto rounded-xl border border-border">
                     <table className="w-full text-left text-xs">
@@ -488,43 +571,51 @@ export function AdminDatasetGovernance() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {selectedBatch.records.map((rec) => (
-                          <tr key={rec.id} className="hover:bg-muted/25">
-                            <td className="px-3 py-3">
-                              <div className="font-semibold text-foreground">{rec.title}</div>
-                              <div className="text-[11px] text-muted-foreground">{rec.source_platform}</div>
-                            </td>
-                            <td className="px-3 py-3 capitalize text-muted-foreground">{rec.level}</td>
-                            <td className="px-3 py-3">
-                              {rec.quality_flags.length === 0 ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                  <CheckCircle2 className="h-3 w-3" /> Đạt chuẩn
-                                </span>
-                              ) : (
-                                <div className="flex flex-wrap gap-1">
-                                  {rec.quality_flags.map((flag) => (
-                                    <span
-                                      key={flag}
-                                      className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300"
-                                    >
-                                      <AlertTriangle className="h-3 w-3" /> {flag}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-3 py-3 text-right">
-                              <a
-                                href={rec.source_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-                              >
-                                Nguồn <ExternalLink className="h-3 w-3" />
-                              </a>
+                        {filteredRecords.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">
+                              Không tìm thấy bản ghi staging nào khớp bộ lọc.
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          filteredRecords.map((rec) => (
+                            <tr key={rec.id} className="hover:bg-muted/25">
+                              <td className="px-3 py-3">
+                                <div className="font-semibold text-foreground">{rec.title}</div>
+                                <div className="text-[11px] text-muted-foreground">{rec.source_platform}</div>
+                              </td>
+                              <td className="px-3 py-3 capitalize text-muted-foreground">{rec.level}</td>
+                              <td className="px-3 py-3">
+                                {rec.quality_flags.length === 0 ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                    <CheckCircle2 className="h-3 w-3" /> Đạt chuẩn
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-1">
+                                    {rec.quality_flags.map((flag) => (
+                                      <span
+                                        key={flag}
+                                        className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+                                      >
+                                        <AlertTriangle className="h-3 w-3" /> {flag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                <a
+                                  href={rec.source_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                                >
+                                  Nguồn <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
