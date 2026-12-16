@@ -1,5 +1,5 @@
 SELECT format(
-    'CREATE ROLE superset_meta LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION',
+    'CREATE ROLE superset_meta LOGIN PASSWORD %L',
     :'superset_metadata_password'
 )
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'superset_meta')
@@ -8,6 +8,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'superset_meta')
 ALTER ROLE superset_meta
     LOGIN PASSWORD :'superset_metadata_password'
     CONNECTION LIMIT 5;
+ALTER ROLE superset_meta NOINHERIT;
 ALTER ROLE superset_meta SET search_path = superset_meta;
 
 SELECT format('REVOKE %I FROM superset_meta', granted_role.rolname)

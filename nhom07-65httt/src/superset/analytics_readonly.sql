@@ -1,5 +1,5 @@
 SELECT format(
-    'CREATE ROLE analytics_ro LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION',
+    'CREATE ROLE analytics_ro LOGIN PASSWORD %L',
     :'analytics_ro_password'
 )
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'analytics_ro')
