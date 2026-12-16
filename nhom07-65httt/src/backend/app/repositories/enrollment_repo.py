@@ -38,6 +38,17 @@ class EnrollmentRepository(BaseRepository):
         )
         return result.scalar_one_or_none()
 
+    async def get_by_student_and_course(self, student_id: UUID, course_id: UUID) -> Enrollment | None:
+        result = await self.db.execute(
+            select(Enrollment).where(
+                and_(
+                    Enrollment.student_id == student_id,
+                    Enrollment.course_id == course_id,
+                )
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def list_by_student(self, student_id: UUID, status: str | None = None) -> list[Enrollment]:
         query = select(Enrollment).where(Enrollment.student_id == student_id)
         if status:
