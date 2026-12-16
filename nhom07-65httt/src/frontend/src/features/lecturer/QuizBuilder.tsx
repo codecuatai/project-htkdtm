@@ -1,5 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
-import { Plus, Trash2, X, Check, GripVertical, HelpCircle, Sparkles } from 'lucide-react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  GripVertical,
+  HelpCircle,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Textarea } from '../../components/ui/Textarea'
@@ -13,6 +23,207 @@ interface QuizBuilderProps {
   lessonId: string
   isOpen: boolean
   onClose: () => void
+}
+
+export type QuizQuestionType =
+  | 'SINGLE_CHOICE'
+  | 'MULTIPLE_CHOICE'
+  | 'TRUE_FALSE'
+  | 'FILL_BLANK'
+
+export interface QuizAnswerLike {
+  id?: string
+  answer_text: string
+  is_correct: boolean
+}
+
+export interface QuizQuestionLike {
+  id?: string
+  question_text: string
+  type: QuizQuestionType
+  points?: number
+  explanation?: string | null
+  answers?: QuizAnswerLike[]
+}
+
+export interface QuizSummaryStats {
+  totalQuestions: number
+  totalPoints: number
+  validCount: number
+  incompleteCount: number
+}
+
+export interface QuizValidationResult {
+  isValid: boolean
+  errors: string[]
+}
+
+export function validateSingleQuestion(
+  question: QuizQuestionLike,
+  indexLabel?: number
+): string[] {
+  const errors: string[] = []
+  const prefix = indexLabel !== undefined ? `Câu ${indexLabel}: ` : ''
+
+  if (!question?.question_text?.trim()) {
+    errors.push(`${prefix}Nội dung câu hỏi không được để trống.`)
+  }
+
+  if (
+    typeof question?.points === 'number' &&
+    (!Number.isFinite(question.points) || question.points <= 0)
+  ) {
+    errors.push(`${prefix}Điểm số câu hỏi phải lớn hơn 0.`)
+  }
+
+  const answers = Array.isArray(question?.answers) ? question.answers : []
+  const minAnswers = question?.type === 'FILL_BLANK' ? 1 : 2
+
+  if (answers.length < minAnswers) {
+    errors.push(`${prefix}Cần có ít nhất ${minAnswers} đáp án.`)
+  } else {
+    if (answers.some((a) => !a?.answer_text?.trim())) {
+      errors.push(`${prefix}Có đáp án đang để trống nội dung.`)
+    }
+    if (!answers.some((a) => Boolean(a?.is_correct))) {
+      errors.push(`${prefix}Chưa chọn đáp án đúng.`)
+    }
+  }
+
+  return errors
+}
+
+export function summarizeQuizQuestions(questions: QuizQuestionLike[]): QuizSummaryStats {
+  if (!Array.isArray(questions) || questions.length === 0) {
+    return {
+      totalQuestions: 0,
+      totalPoints: 0,
+      validCount: 0,
+      incompleteCount: 0,
+    }
+  }
+
+  let totalPoints = 0
+  let validCount = 0
+
+  for (const question of questions) {
+    const pts =
+      typeof question?.points === 'number' &&
+      Number.isFinite(question.points) &&
+      question.points > 0
+        ? question.points
+        : 0
+    totalPoints += pts
+
+    if (validateSingleQuestion(question).length === 0) {
+      validCount += 1
+    }
+  }
+
+  return {
+    totalQuestions: questions.length,
+    totalPoints,
+    validCount,
+    incompleteCount: questions.length - validCount,
+  }
+}
+
+export function validateQuizBeforeSave(
+  quizTitle: string,
+  questions: QuizQuestionLike[]
+): QuizValidationResult {
+  const errors: string[] = []
+
+  if (!quizTitle?.trim()) {
+    errors.push('Tiêu đề bài trắc nghiệm không được để trống.')
+  }
+
+  if (!Array.isArray(questions) || questions.length === 0) {
+    errors.push('Đề thi cần có ít nhất 1 câu hỏi.')
+  } else {
+    questions.forEach((question, index) => {
+      errors.push(...validateSingleQuestion(question, index + 1))
+    })
+  }
+
+  return {
+    isValid: errors.length === 0,
+    errors,
+  }
+}
+
+export function duplicateQuizQuestion<T extends QuizQuestionLike>(
+  question: T,
+  idPrefix = 'q-copy'
+): Omit<T, 'id' | 'answers'> & { id: string; answers: QuizAnswerLike[] } {
+  const answers = Array.isArray(question.answers)
+    ? question.answers.map((ans) => ({
+        answer_text: ans.answer_text,
+        is_correct: Boolean(ans.is_correct),
+      }))
+    : []
+
+  const uniqueId = `${idPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  const baseText = (question.question_text ?? '').trim()
+
+  return {
+    ...question,
+    id: uniqueId,
+    question_text: baseText ? `${baseText} (Bản sao)` : 'Câu hỏi (Bản sao)',
+    answers,
+  }
+}
+
+export function formatQuizStructureSummary(
+  quizTitle: string,
+  questions: QuizQuestionLike[],
+  format: 'text' | 'json' = 'text'
+): string {
+  const safeTitle = quizTitle?.trim() || 'Bài trắc nghiệm SmartEdu'
+  const list = Array.isArray(questions) ? questions : []
+  const summary = summarizeQuizQuestions(list)
+
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        title: safeTitle,
+        summary,
+        questions: list.map((q, index) => ({
+          order: index + 1,
+          type: q.type,
+          points: q.points ?? 1,
+          question_text: q.question_text,
+          answers: (q.answers ?? []).map((a) => ({
+            answer_text: a.answer_text,
+            is_correct: Boolean(a.is_correct),
+          })),
+        })),
+      },
+      null,
+      2
+    )
+  }
+
+  const lines: string[] = [
+    `Đề trắc nghiệm: ${safeTitle}`,
+    `Tổng số câu: ${summary.totalQuestions} | Tổng điểm: ${summary.totalPoints}`,
+    '',
+  ]
+
+  if (list.length === 0) {
+    lines.push('Chưa có câu hỏi nào.')
+    return lines.join('\n')
+  }
+
+  list.forEach((q, idx) => {
+    lines.push(`${idx + 1}. [${q.type} · ${q.points ?? 1} điểm] ${q.question_text}`)
+    const ansList = Array.isArray(q.answers) ? q.answers : []
+    ansList.forEach((a) => {
+      lines.push(`   ${a.is_correct ? '[x]' : '[ ]'} ${a.answer_text}`)
+    })
+  })
+
+  return lines.join('\n')
 }
 
 const QUESTION_TYPES = [
@@ -47,6 +258,10 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
   const [durationMins, setDurationMins] = useState<number | undefined>()
   const [maxAttempts, setMaxAttempts] = useState(3)
   const [isActive, setIsActive] = useState(true)
+  const [quizFormErrors, setQuizFormErrors] = useState<string[]>([])
+  const [questionFormErrors, setQuestionFormErrors] = useState<string[]>([])
+  const [copiedSummary, setCopiedSummary] = useState(false)
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
 
   const [newQuestionText, setNewQuestionText] = useState('')
   const [newQuestionType, setNewQuestionType] = useState<'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'FILL_BLANK'>('SINGLE_CHOICE')
@@ -79,8 +294,20 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
   }, [quiz])
 
   const handleCreateQuiz = async () => {
+    const errors: string[] = []
+    if (!quizTitle.trim()) {
+      errors.push('Tiêu đề bài trắc nghiệm không được để trống.')
+    }
+    if (!Number.isFinite(passingScore) || passingScore < 0 || passingScore > 100) {
+      errors.push('Điểm đạt phải nằm trong khoảng 0 đến 100%.')
+    }
+    if (errors.length > 0) {
+      setQuizFormErrors(errors)
+      return
+    }
+    setQuizFormErrors([])
     await createQuiz({
-      title: quizTitle,
+      title: quizTitle.trim(),
       description: quizDescription || undefined,
       passing_score: passingScore,
       duration_mins: durationMins,
@@ -90,8 +317,13 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
   }
 
   const handleUpdateQuiz = async () => {
+    if (!quizTitle.trim()) {
+      setQuizFormErrors(['Tiêu đề bài trắc nghiệm không được để trống.'])
+      return
+    }
+    setQuizFormErrors([])
     await updateQuiz({
-      title: quizTitle,
+      title: quizTitle.trim(),
       description: quizDescription || undefined,
       passing_score: passingScore,
       duration_mins: durationMins,
@@ -101,12 +333,26 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
   }
 
   const handleAddQuestion = async () => {
-    await addQuestion({
+    const errors = validateSingleQuestion({
       question_text: newQuestionText,
       type: newQuestionType,
       points: newQuestionPoints,
-      explanation: newQuestionExplanation || undefined,
       answers: newAnswers,
+    })
+    if (errors.length > 0) {
+      setQuestionFormErrors(errors)
+      return
+    }
+    setQuestionFormErrors([])
+    await addQuestion({
+      question_text: newQuestionText.trim(),
+      type: newQuestionType,
+      points: newQuestionPoints,
+      explanation: newQuestionExplanation || undefined,
+      answers: newAnswers.map((a) => ({
+        answer_text: a.answer_text.trim(),
+        is_correct: a.is_correct,
+      })),
     })
     setNewQuestionText('')
     setNewQuestionType('SINGLE_CHOICE')
@@ -118,6 +364,12 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
     ])
     setShowQuestionForm(false)
   }
+
+  const summary = useMemo(() => summarizeQuizQuestions(questions), [questions])
+  const quizValidation = useMemo(
+    () => validateQuizBeforeSave(quizTitle, questions),
+    [quizTitle, questions]
+  )
 
   const handleDeleteQuiz = async () => {
     if (confirm('Bạn có chắc chắn muốn xóa bài trắc nghiệm này? Toàn bộ câu hỏi cũng sẽ bị xóa.')) {
@@ -139,6 +391,39 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
       ...a,
       is_correct: newQuestionType === 'MULTIPLE_CHOICE' ? a.is_correct : i === index,
     })))
+  }
+
+  const handleDuplicateQuestion = async (question: QuizQuestionLike) => {
+    const cloned = duplicateQuizQuestion(question)
+    setDuplicatingId(question.id ?? null)
+    try {
+      await addQuestion({
+        question_text: cloned.question_text,
+        type: cloned.type,
+        points: cloned.points ?? 1,
+        explanation: cloned.explanation || undefined,
+        answers: cloned.answers.map((a) => ({
+          answer_text: a.answer_text,
+          is_correct: a.is_correct,
+        })),
+      })
+    } finally {
+      setDuplicatingId(null)
+    }
+  }
+
+  const handleCopyStructure = async () => {
+    const titleToExport = quizTitle.trim() || quiz?.title || 'Bài trắc nghiệm'
+    const text = formatQuizStructureSummary(titleToExport, questions, 'text')
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      }
+      setCopiedSummary(true)
+      window.setTimeout(() => setCopiedSummary(false), 2000)
+    } catch {
+      setCopiedSummary(false)
+    }
   }
 
   if (!isOpen) return null
@@ -196,14 +481,60 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
                 </div>
               </div>
               <div className="flex justify-end gap-2">
-                <Button variant="ghost" onClick={() => setShowQuizForm(false)}>Hủy</Button>
-                <Button onClick={handleCreateQuiz} disabled={!quizTitle}>Tạo bài trắc nghiệm</Button>
+                <Button variant="ghost" onClick={() => { setShowQuizForm(false); setQuizFormErrors([]) }}>Hủy</Button>
+                <Button onClick={handleCreateQuiz}>Tạo bài trắc nghiệm</Button>
               </div>
+              {quizFormErrors.length > 0 && (
+                <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive space-y-1">
+                  {quizFormErrors.map((err, idx) => (
+                    <div key={idx} className="flex items-start gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span>{err}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           )}
 
           {quiz && (
             <>
+              {/* Quiz Summary Bar */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Card className="p-3 space-y-0.5">
+                  <p className="text-xs text-muted-foreground">Tổng số câu hỏi</p>
+                  <p className="text-lg font-bold text-foreground tabular-nums">{summary.totalQuestions}</p>
+                </Card>
+                <Card className="p-3 space-y-0.5">
+                  <p className="text-xs text-muted-foreground">Tổng điểm đề</p>
+                  <p className="text-lg font-bold text-primary tabular-nums">{summary.totalPoints}</p>
+                </Card>
+                <Card className="p-3 space-y-0.5">
+                  <p className="text-xs text-muted-foreground">Câu hợp lệ</p>
+                  <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{summary.validCount}</p>
+                </Card>
+                <Card className="p-3 space-y-0.5">
+                  <p className="text-xs text-muted-foreground">Thiếu thông tin</p>
+                  <p className={`text-lg font-bold tabular-nums ${summary.incompleteCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'}`}>
+                    {summary.incompleteCount}
+                  </p>
+                </Card>
+              </div>
+
+              {(!quizValidation.isValid || quizFormErrors.length > 0) && (
+                <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>Cảnh báo kiểm tra đề thi</span>
+                  </div>
+                  <ul className="list-disc pl-5 space-y-0.5">
+                    {(quizFormErrors.length > 0 ? quizFormErrors : quizValidation.errors).map((err, idx) => (
+                      <li key={idx}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <Card className="p-4 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -237,9 +568,17 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
                 </div>
               </Card>
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-medium">Danh sách câu hỏi ({questions.length})</h3>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={() => void handleCopyStructure()}
+                    size="sm"
+                    variant="outline"
+                    icon={copiedSummary ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+                  >
+                    {copiedSummary ? 'Đã sao chép' : 'Sao chép cấu trúc đề'}
+                  </Button>
                   <Button onClick={() => setShowAiModal(true)} size="sm" variant="outline" icon={<Sparkles className="h-4 w-4 text-primary" />}>
                     Tạo tự động bằng AI
                   </Button>
@@ -274,12 +613,25 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
                           </div>
                         )}
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={<Trash2 className="h-4 w-4" />}
-                        onClick={() => deleteQuestion(q.id)}
-                      />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={duplicatingId === q.id}
+                          icon={<Copy className="h-3.5 w-3.5" />}
+                          onClick={() => void handleDuplicateQuestion(q)}
+                          title="Nhân bản câu hỏi"
+                        >
+                          Nhân bản
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Trash2 className="h-4 w-4" />}
+                          onClick={() => deleteQuestion(q.id)}
+                          aria-label="Xóa câu hỏi"
+                        />
+                      </div>
                     </div>
                   </Card>
                 ))}
@@ -353,9 +705,19 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Bấm vào ô vuông để đánh dấu đáp án đúng</p>
                 </div>
+                {questionFormErrors.length > 0 && (
+                  <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive space-y-1">
+                    {questionFormErrors.map((err, idx) => (
+                      <div key={idx} className="flex items-start gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                        <span>{err}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex justify-end gap-2 pt-4">
-                  <Button variant="ghost" onClick={() => setShowQuestionForm(false)}>Hủy</Button>
-                  <Button onClick={handleAddQuestion} disabled={!newQuestionText || newAnswers.length < 2}>Thêm câu hỏi</Button>
+                  <Button variant="ghost" onClick={() => { setShowQuestionForm(false); setQuestionFormErrors([]) }}>Hủy</Button>
+                  <Button onClick={handleAddQuestion}>Thêm câu hỏi</Button>
                 </div>
               </div>
             </Modal>
