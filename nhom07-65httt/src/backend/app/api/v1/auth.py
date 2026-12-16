@@ -74,16 +74,18 @@ def _enforce_cookie_csrf(request: Request) -> None:
 
 
 def _build_user_response(user: User) -> AuthUserResponse:
+    from sqlalchemy import inspect as sa_inspect
     from app.schemas.auth import QuotaResponse
     quota_resp = None
-    if user.quota:
+    quota_obj = None if "quota" in sa_inspect(user).unloaded else user.quota
+    if quota_obj:
         quota_resp = QuotaResponse(
-            storage_limit_mb=user.quota.storage_limit_mb,
-            storage_used_mb=float(user.quota.storage_used_mb),
-            video_limit=user.quota.video_limit,
-            video_used=user.quota.video_used,
-            token_limit=user.quota.token_limit,
-            token_used=user.quota.token_used
+            storage_limit_mb=quota_obj.storage_limit_mb,
+            storage_used_mb=float(quota_obj.storage_used_mb),
+            video_limit=quota_obj.video_limit,
+            video_used=quota_obj.video_used,
+            token_limit=quota_obj.token_limit,
+            token_used=quota_obj.token_used
         )
     return AuthUserResponse(
         id=user.id,
