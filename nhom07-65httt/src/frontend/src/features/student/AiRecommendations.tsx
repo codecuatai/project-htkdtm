@@ -1,7 +1,7 @@
 'use client'
 
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
@@ -11,9 +11,13 @@ import {
   ExternalLink,
   Info,
   RefreshCw,
+  RotateCcw,
+  Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   UserCheck,
+  X,
 } from 'lucide-react'
 import api, { coursesApi, type Course } from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
@@ -24,15 +28,15 @@ import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
 import { normalizeCourseMeta } from '../courses/courseMeta'
 
-type ModelVersion = 'M0' | 'M1' | 'M2'
+export type ModelVersion = 'M0' | 'M1' | 'M2'
 
-interface ComponentScores {
+export interface ComponentScores {
   S: number // Semantic match (0-100)
   G: number // Skill gap coverage (0-100)
   L: number // Level fit (0-100)
 }
 
-interface RecommendationItem {
+export interface RecommendationItem {
   rank: number
   course_id: string
   title: string
@@ -47,6 +51,75 @@ interface RecommendationItem {
   skills_to_gain: string[]
   reasons: string[]
   model_version: ModelVersion
+}
+
+export type RecommendationSortOption = 'match-desc' | 'default' | 'title-asc' | 'price-asc'
+
+export interface RecommendationFilterOptions {
+  query?: string
+  minMatchScore?: number
+  sortBy?: RecommendationSortOption
+}
+
+export function filterAndSortRecommendations(
+  items: RecommendationItem[],
+  options: RecommendationFilterOptions = {}
+): RecommendationItem[] {
+  if (!Array.isArray(items) || items.length === 0) return []
+
+  const normalizedQuery = (options.query ?? '').trim().toLowerCase()
+  const minScore =
+    typeof options.minMatchScore === 'number' && Number.isFinite(options.minMatchScore)
+      ? options.minMatchScore
+      : 0
+  const sortBy: RecommendationSortOption = options.sortBy ?? 'match-desc'
+
+  const filtered = items.filter((item) => {
+    const score = typeof item?.match_score === 'number' && Number.isFinite(item.match_score)
+      ? item.match_score
+      : 0
+    if (score < minScore) return false
+
+    if (!normalizedQuery) return true
+
+    const skills = Array.isArray(item.skills_to_gain) ? item.skills_to_gain.join(' ') : ''
+    const reasons = Array.isArray(item.reasons) ? item.reasons.join(' ') : ''
+    const haystack = [
+      item.title ?? '',
+      item.description ?? '',
+      item.source_name ?? '',
+      item.level_label ?? '',
+      skills,
+      reasons,
+    ]
+      .join(' ')
+      .toLowerCase()
+
+    return haystack.includes(normalizedQuery)
+  })
+
+  return [...filtered].sort((a, b) => {
+    const scoreA = typeof a.match_score === 'number' && Number.isFinite(a.match_score) ? a.match_score : 0
+    const scoreB = typeof b.match_score === 'number' && Number.isFinite(b.match_score) ? b.match_score : 0
+    const rankA = typeof a.rank === 'number' && Number.isFinite(a.rank) ? a.rank : Number.MAX_SAFE_INTEGER
+    const rankB = typeof b.rank === 'number' && Number.isFinite(b.rank) ? b.rank : Number.MAX_SAFE_INTEGER
+
+    if (sortBy === 'default') {
+      if (rankA !== rankB) return rankA - rankB
+      return scoreB - scoreA
+    }
+    if (sortBy === 'title-asc') {
+      return (a.title ?? '').localeCompare(b.title ?? '', 'vi')
+    }
+    if (sortBy === 'price-asc') {
+      const priceA = typeof a.price === 'number' && Number.isFinite(a.price) ? a.price : 0
+      const priceB = typeof b.price === 'number' && Number.isFinite(b.price) ? b.price : 0
+      if (priceA !== priceB) return priceA - priceB
+      return scoreB - scoreA
+    }
+    if (scoreB !== scoreA) return scoreB - scoreA
+    return rankA - rankB
+  })
 }
 
 interface SavedLearningProfile {
@@ -178,6 +251,9 @@ export function AiRecommendations() {
   const [loading, setLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isFallbackMode, setIsFallbackMode] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [minMatchScore, setMinMatchScore] = useState<number>(0)
+  const [sortBy, setSortBy] = useState<RecommendationSortOption>('match-desc')
 
   const loadRecommendations = useCallback(async (selectedModel: ModelVersion) => {
     setLoading(true)
@@ -225,11 +301,30 @@ export function AiRecommendations() {
     } finally {
       setLoading(false)
     }
-  }, [user?.id])
+  }, [user])
 
   useEffect(() => {
     loadRecommendations(modelVersion)
   }, [modelVersion, loadRecommendations])
+
+  const filteredItems = useMemo(
+    () =>
+      filterAndSortRecommendations(items, {
+        query: searchQuery,
+        minMatchScore,
+        sortBy,
+      }),
+    [items, searchQuery, minMatchScore, sortBy]
+  )
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 || minMatchScore > 0 || sortBy !== 'match-desc'
+
+  const resetFilters = () => {
+    setSearchQuery('')
+    setMinMatchScore(0)
+    setSortBy('match-desc')
+  }
 
   const formatPrice = (price: number) => new Intl.NumberFormat('vi-VN').format(price)
 
@@ -359,8 +454,112 @@ export function AiRecommendations() {
           </div>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {items.map((item) => (
+        <div className="space-y-4">
+          {/* Filter & Sort Toolbar */}
+          <Card padding="responsive" className="space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Tìm khóa học theo tên, kỹ năng, nguồn..."
+                  aria-label="Tìm kiếm khóa học gợi ý"
+                  className="w-full h-9 pl-9 pr-8 rounded-xl border border-border bg-background text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                  <span>Độ khớp:</span>
+                  <select
+                    value={minMatchScore}
+                    onChange={(e) => setMinMatchScore(Number(e.target.value))}
+                    aria-label="Lọc theo độ khớp AI tối thiểu"
+                    className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  >
+                    <option value={0}>Tất cả mức khớp</option>
+                    <option value={60}>Từ 60% trở lên</option>
+                    <option value={75}>Từ 75% trở lên</option>
+                    <option value={85}>Từ 85% trở lên</option>
+                  </select>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span>Sắp xếp:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as RecommendationSortOption)}
+                    aria-label="Sắp xếp danh sách gợi ý"
+                    className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  >
+                    <option value="match-desc">Độ khớp cao nhất</option>
+                    <option value="default">Thứ tự mặc định AI</option>
+                    <option value="title-asc">Tên khóa học (A–Z)</option>
+                    <option value="price-asc">Học phí thấp đến cao</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+              <div className="flex items-center gap-2">
+                <Badge
+                  variant="primary"
+                  label={`Hiển thị ${filteredItems.length} / ${items.length} gợi ý`}
+                />
+                {hasActiveFilters && (
+                  <span className="text-xs text-muted-foreground">
+                    Đang áp dụng bộ lọc tùy chỉnh
+                  </span>
+                )}
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={resetFilters}
+                disabled={!hasActiveFilters}
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+              >
+                Đặt lại bộ lọc
+              </Button>
+            </div>
+          </Card>
+
+          {filteredItems.length === 0 ? (
+            <Card padding="responsive" className="text-center py-10 space-y-3">
+              <Search className="h-9 w-9 text-muted-foreground mx-auto" />
+              <h3 className="text-base font-bold text-foreground">
+                Không có khóa học gợi ý nào khớp bộ lọc
+              </h3>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                Hãy thử giảm ngưỡng độ khớp tối thiểu hoặc xóa từ khóa tìm kiếm để xem lại toàn bộ {items.length} gợi ý.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={resetFilters}
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+              >
+                Đặt lại bộ lọc
+              </Button>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {filteredItems.map((item) => (
             <Card
               key={item.course_id}
               padding="responsive"
@@ -489,6 +688,8 @@ export function AiRecommendations() {
               </div>
             </Card>
           ))}
+            </div>
+          )}
         </div>
       )}
     </div>
