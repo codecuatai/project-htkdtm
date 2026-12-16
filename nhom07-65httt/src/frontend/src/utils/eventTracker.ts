@@ -24,6 +24,8 @@ export interface QueuedTrackingEvent extends TrackingEventPayload {
 
 const EVENT_QUEUE_STORAGE_KEY = 'smartedu_bi_event_queue'
 const MAX_QUEUE_SIZE = 50
+const BEACON_TRACK_URL = '/api/v1/events/track'
+const MIN_HEARTBEAT_FLUSH_SECONDS = 5
 
 // Bộ nhớ tạm chống spam request giống nhau trong khoảng debounceMs
 const recentEventTimestamps = new Map<string, number>()
@@ -150,6 +152,29 @@ export async function trackEvent(
   }
 }
 
+export function sendEventBeacon(payload: TrackingEventPayload): boolean {
+  if (!payload.course_id) return false
+
+  const eventBody: QueuedTrackingEvent = {
+    ...payload,
+    occurred_at: new Date().toISOString(),
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    try {
+      const blob = new Blob([JSON.stringify(eventBody)], { type: 'application/json' })
+      if (navigator.sendBeacon(BEACON_TRACK_URL, blob)) {
+        return true
+      }
+    } catch {
+      // Fallback sang hàng đợi offline nếu sendBeacon gặp lỗi
+    }
+  }
+
+  enqueueEvent(eventBody)
+  return false
+}
+
 export function trackCourseView(courseId: string) {
   return trackEvent(
     {
@@ -206,19 +231,31 @@ export function useLearningHeartbeat(
   enabled = true,
   intervalSeconds = 30
 ) {
-  
-  
-
   useEffect(() => {
     if (!courseId || !enabled) return
 
+    let lastReportedAt = Date.now()
+
+    const flushResidualHeartbeat = () => {
+      const elapsedSeconds = Math.floor((Date.now() - lastReportedAt) / 1000)
+      if (elapsedSeconds < MIN_HEARTBEAT_FLUSH_SECONDS) return
+
+      lastReportedAt = Date.now()
+      sendEventBeacon({
+        event_type: 'learning_heartbeat',
+        course_id: courseId,
+        lesson_id: lessonId ?? null,
+        duration_seconds: elapsedSeconds,
+      })
+    }
+
     const timer = setInterval(() => {
-      
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return
       }
 
-      trackEvent(
+      lastReportedAt = Date.now()
+      void trackEvent(
         {
           event_type: 'learning_heartbeat',
           course_id: courseId,
@@ -229,6 +266,34 @@ export function useLearningHeartbeat(
       )
     }, intervalSeconds * 1000)
 
-    return () => clearInterval(timer)
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return
+      if (document.visibilityState === 'hidden') {
+        flushResidualHeartbeat()
+      } else {
+        lastReportedAt = Date.now()
+      }
+    }
+
+    const handlePageHide = () => {
+      flushResidualHeartbeat()
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', handlePageHide)
+    }
+
+    return () => {
+      clearInterval(timer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', handlePageHide)
+      }
+    }
   }, [courseId, lessonId, enabled, intervalSeconds])
 }
