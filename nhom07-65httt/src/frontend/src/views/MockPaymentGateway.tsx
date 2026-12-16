@@ -7,7 +7,6 @@ import { paymentsApi } from '../services/api'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Spinner } from '../components/ui/Spinner'
-import { Badge } from '../components/ui/Badge'
 import { formatCurrency } from '../utils/formatCurrency'
 
 export function MockPaymentGateway() {
@@ -22,7 +21,6 @@ export function MockPaymentGateway() {
   const mockToken = searchParams?.get('token') || ''
 
   const [timeLeft, setTimeLeft] = useState(900) // 15 minutes
-  const [loadingAction, setLoadingAction] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [activeTab, setActiveTab] = useState<'qr' | 'atm'>('qr')
 
@@ -129,84 +127,11 @@ export function MockPaymentGateway() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const handleSimulate = async (action: 'success' | 'cancel' | 'fail') => {
-    if (!transactionId) {
-      alert('Không tìm thấy mã giao dịch')
-      return
-    }
-
-    setLoadingAction(action)
-    try {
-      if (mockToken) {
-        await paymentsApi.mockConfirm({
-          transaction_id: transactionId,
-          action,
-          mock_token: mockToken,
-        })
-      }
-
-      if (action === 'success') {
-        const query = new URLSearchParams({
-          vnp_ResponseCode: '00',
-          resultCode: '0',
-          vnp_TxnRef: transactionId,
-          orderId: transactionId,
-          payment_id: transactionId,
-        })
-        router.push(`/payment/return?${query.toString()}`)
-      } else if (action === 'cancel') {
-        const query = new URLSearchParams({
-          vnp_ResponseCode: '24',
-          resultCode: '1008',
-          vnp_TxnRef: transactionId,
-          orderId: transactionId,
-          payment_id: transactionId,
-        })
-        router.push(`/payment/return?${query.toString()}`)
-      } else {
-        const query = new URLSearchParams({
-          vnp_ResponseCode: '51',
-          resultCode: '1001',
-          vnp_TxnRef: transactionId,
-          orderId: transactionId,
-          payment_id: transactionId,
-        })
-        router.push(`/payment/return?${query.toString()}`)
-      }
-    } catch (err) {
-      const axiosErr = err as { response?: { data?: { detail?: string; message?: string } } }
-      const msg =
-        axiosErr?.response?.data?.detail ||
-        axiosErr?.response?.data?.message ||
-        'Thao tác giả lập thất bại. Vui lòng kiểm tra lại kết nối mạng hoặc thử lại.'
-      alert(msg)
-      setLoadingAction(null)
-    }
-  }
-
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 py-10 px-4 sm:px-6 flex flex-col justify-center items-center">
-      {/* Sandbox Notice Banner */}
-      <div className="max-w-3xl w-full mb-6 bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-amber-900 dark:text-amber-200">
-        <div className="flex items-center gap-3">
-          <span className="text-2xl">🧪</span>
-          <div>
-            <div className="font-semibold text-sm">Chế độ Giả lập Cổng Thanh toán (Sandbox Simulator)</div>
-            <div className="text-xs opacity-80">
-              Bạn đang ở giao diện mô phỏng thanh toán an toàn. Không trừ tiền thật.
-            </div>
-          </div>
-        </div>
-        <Badge
-          variant="outline"
-          label="MOCK MODE"
-          className="bg-amber-100 text-amber-800 border-amber-300 font-mono text-xs"
-        />
-      </div>
-
-      <div className="max-w-3xl w-full grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Payment Details & QR */}
-        <Card className="md:col-span-7 p-6 border shadow-lg bg-white dark:bg-slate-800 space-y-6">
+      <div className="max-w-lg w-full">
+        {/* Centered Payment Details & QR */}
+        <Card className="p-6 border shadow-lg bg-white dark:bg-slate-800 space-y-6">
           {/* Header */}
           <div className="flex items-center justify-between border-b pb-4">
             <div className="flex items-center gap-2">
@@ -335,104 +260,6 @@ export function MockPaymentGateway() {
               </button>
             </div>
           </div>
-        </Card>
-
-        {/* Right Column: Sandbox Simulator Controls */}
-        <Card className="md:col-span-5 p-6 border shadow-lg bg-white dark:bg-slate-800 space-y-5">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>🎮</span> Giả lập Hành động Thanh toán
-            </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Chọn 1 trong các kịch bản thực tế bên dưới để kiểm thử flow hệ thống:
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            {/* Success Scenario */}
-            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Kịch bản 1: Quét mã thành công
-                </span>
-                <span className="text-[10px] text-emerald-600 bg-emerald-100 dark:bg-emerald-950 px-1.5 py-0.5 rounded">
-                  200 OK
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Mô phỏng tiền đã vào tài khoản, hệ thống sẽ kích hoạt ghi danh và chuyển bạn vào học ngay.
-              </p>
-              <Button
-                type="button"
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2.5 shadow"
-                disabled={loadingAction !== null}
-                onClick={() => handleSimulate('success')}
-              >
-                {loadingAction === 'success' ? (
-                  <Spinner className="w-4 h-4 mr-2" />
-                ) : (
-                  '✓ Giả lập: Thanh toán Thành công'
-                )}
-              </Button>
-            </div>
-
-            {/* Cancel Scenario */}
-            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-xs text-slate-700 dark:text-slate-300">
-                  Kịch bản 2: Hủy thanh toán
-                </span>
-                <span className="text-[10px] text-slate-500 bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-                  Code 24
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Mô phỏng người dùng đổi ý và đóng tab hoặc bấm nút hủy giao dịch trên app ngân hàng.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full text-xs font-medium py-2 hover:bg-slate-100"
-                disabled={loadingAction !== null}
-                onClick={() => handleSimulate('cancel')}
-              >
-                {loadingAction === 'cancel' ? (
-                  <Spinner className="w-4 h-4 mr-2" />
-                ) : (
-                  '✕ Giả lập: Hủy Giao dịch'
-                )}
-              </Button>
-            </div>
-
-            {/* Fail Scenario */}
-            <div className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-xs text-rose-700 dark:text-rose-300">
-                  Kịch bản 3: Lỗi thẻ / Thiếu số dư
-                </span>
-                <span className="text-[10px] text-rose-600 bg-rose-100 dark:bg-rose-950 px-1.5 py-0.5 rounded">
-                  Code 51
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Mô phỏng trường hợp thẻ không đủ số dư hoặc tài khoản bị khóa.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full text-xs font-medium py-2 text-rose-600 border-rose-200 hover:bg-rose-50"
-                disabled={loadingAction !== null}
-                onClick={() => handleSimulate('fail')}
-              >
-                {loadingAction === 'fail' ? (
-                  <Spinner className="w-4 h-4 mr-2" />
-                ) : (
-                  '⚠ Giả lập: Lỗi Giao dịch'
-                )}
-              </Button>
-            </div>
-          </div>
 
           <div className="border-t pt-4">
             <Button
@@ -440,7 +267,6 @@ export function MockPaymentGateway() {
               variant="ghost"
               className="w-full text-xs text-muted-foreground hover:text-slate-900"
               onClick={() => router.back()}
-              disabled={loadingAction !== null}
             >
               ← Quay lại trang trước
             </Button>
