@@ -65,6 +65,7 @@ const nextConfig: NextConfig = {
       process.env.NEXT_PUBLIC_FACEBOOK_APP_ID || process.env.VITE_FACEBOOK_APP_ID || process.env.FACEBOOK_APP_ID || '',
     NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION:
       process.env.NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION || process.env.FACEBOOK_GRAPH_API_VERSION || 'v27.0',
+    NEXT_PUBLIC_PAYMENT_QR_ORIGIN: (process.env.NEXT_PUBLIC_PAYMENT_QR_ORIGIN || '').replace(/\/+$/, ''),
   },
   async rewrites() {
     return [

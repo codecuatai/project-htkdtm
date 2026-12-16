@@ -311,6 +311,17 @@ export const paymentsApi = {
   getStatus: (paymentId: string) => api.get<{ status: string; enrollment_id?: string; course_id?: string }>(`/payments/${paymentId}/status`),
   mockConfirm: (data: { transaction_id: string; action: 'success' | 'cancel' | 'fail'; mock_token: string }) =>
     api.post<{ success: boolean; status: string; course_id?: string }>('/payments/mock/confirm', data),
+  getMockInfo: (transactionId: string, token: string) =>
+    api.get<{
+      transaction_id: string
+      amount_vnd: number
+      status: string
+      payment_method: string
+      course_id?: string | null
+      course_title?: string | null
+    }>('/payments/mock/info', { params: { transaction_id: transactionId, token } }),
+  mobileConfirm: (data: { transaction_id: string; action: 'success' | 'cancel' | 'fail'; mock_token: string }) =>
+    api.post<{ success: boolean; status: string; course_id?: string }>('/payments/mock/mobile-confirm', data),
   createVNPayUrl: (enrollmentId: string, amount: number) =>
     api.post<{ payment_url: string }>('/payments/vnpay/create', { enrollment_id: enrollmentId, amount }),
   createMoMoUrl: (enrollmentId: string, amount: number) =>

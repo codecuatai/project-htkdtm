@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
+import { QRCodeSVG } from 'qrcode.react'
 import { paymentsApi } from '../services/api'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
@@ -29,6 +30,83 @@ export function MockPaymentGateway() {
   const brandName = isMoMo ? 'MoMo' : 'VNPAY-QR'
   const brandColor = isMoMo ? 'text-pink-600' : 'text-blue-600'
   const brandBg = isMoMo ? 'bg-pink-600' : 'bg-blue-600'
+
+  const qrOrigin = useMemo(() => {
+    const configured = (process.env.NEXT_PUBLIC_PAYMENT_QR_ORIGIN || '').trim().replace(/\/+$/, '')
+    if (configured) return configured
+    if (typeof window !== 'undefined') return window.location.origin
+    return ''
+  }, [])
+
+  const mobileConfirmUrl = useMemo(() => {
+    if (!qrOrigin || !transactionId) return ''
+    const params = new URLSearchParams({
+      transaction_id: transactionId,
+      amount: String(amount),
+      method,
+      order_info: orderInfo,
+      token: mockToken,
+    })
+    return `${qrOrigin}/payment/mobile-confirm?${params.toString()}`
+  }, [qrOrigin, transactionId, amount, method, orderInfo, mockToken])
+
+  const redirectToReturn = useCallback(
+    (outcome: 'success' | 'cancel' | 'fail') => {
+      if (outcome === 'success') {
+        const query = new URLSearchParams({
+          vnp_ResponseCode: '00',
+          resultCode: '0',
+          vnp_TxnRef: transactionId,
+          orderId: transactionId,
+          payment_id: transactionId,
+        })
+        router.push(`/payment/return?${query.toString()}`)
+      } else if (outcome === 'cancel') {
+        const query = new URLSearchParams({
+          vnp_ResponseCode: '24',
+          resultCode: '1006',
+          vnp_TxnRef: transactionId,
+          orderId: transactionId,
+          payment_id: transactionId,
+        })
+        router.push(`/payment/return?${query.toString()}`)
+      } else {
+        const query = new URLSearchParams({
+          vnp_ResponseCode: '99',
+          resultCode: '1005',
+          vnp_TxnRef: transactionId,
+          orderId: transactionId,
+          payment_id: transactionId,
+        })
+        router.push(`/payment/return?${query.toString()}`)
+      }
+    },
+    [router, transactionId],
+  )
+
+  // Poll payment status every 2s so phone QR confirmation auto-redirects desktop
+  useEffect(() => {
+    if (!transactionId || timeLeft <= 0) return
+    let active = true
+    const poll = async () => {
+      try {
+        const res = await paymentsApi.getStatus(transactionId)
+        if (!active) return
+        if (res.data.status === 'paid' || res.data.status === 'completed') {
+          redirectToReturn('success')
+        } else if (res.data.status === 'failed' || res.data.status === 'cancelled') {
+          redirectToReturn('fail')
+        }
+      } catch {
+        // Ignore transient network errors while polling
+      }
+    }
+    const interval = setInterval(poll, 2000)
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [transactionId, timeLeft, redirectToReturn])
 
   useEffect(() => {
     if (timeLeft <= 0) return
@@ -186,66 +264,43 @@ export function MockPaymentGateway() {
 
           {activeTab === 'qr' ? (
             <div className="text-center space-y-4 py-2">
-              {/* Realistic QR Frame */}
-              <div className="relative inline-block p-4 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-2xl shadow-inner">
-                <svg
-                  viewBox="0 0 200 200"
-                  className="w-48 h-48 mx-auto"
-                  fill="currentColor"
+              {/* Real Scannable QR Frame */}
+              <div className="relative inline-block p-4 bg-white border-2 border-dashed border-slate-300 rounded-2xl shadow-inner">
+                {mobileConfirmUrl ? (
+                  <QRCodeSVG
+                    value={mobileConfirmUrl}
+                    size={192}
+                    level="M"
+                    bgColor="#ffffff"
+                    fgColor={isMoMo ? '#9d174d' : '#1e3a8a'}
+                    includeMargin={false}
+                  />
+                ) : (
+                  <div className="w-48 h-48 flex items-center justify-center">
+                    <Spinner size="md" />
+                  </div>
+                )}
+                <div
+                  className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full px-2.5 py-1 text-[11px] font-bold text-white shadow-md ${brandBg}`}
                 >
-                  {/* Outer corner markers */}
-                  <rect x="10" y="10" width="50" height="50" rx="6" fill="#0f172a" />
-                  <rect x="20" y="20" width="30" height="30" rx="3" fill="#ffffff" />
-                  <rect x="26" y="26" width="18" height="18" rx="2" fill="#0f172a" />
-
-                  <rect x="140" y="10" width="50" height="50" rx="6" fill="#0f172a" />
-                  <rect x="150" y="20" width="30" height="30" rx="3" fill="#ffffff" />
-                  <rect x="156" y="26" width="18" height="18" rx="2" fill="#0f172a" />
-
-                  <rect x="10" y="140" width="50" height="50" rx="6" fill="#0f172a" />
-                  <rect x="20" y="150" width="30" height="30" rx="3" fill="#ffffff" />
-                  <rect x="26" y="156" width="18" height="18" rx="2" fill="#0f172a" />
-
-                  {/* Decorative QR data matrix blocks */}
-                  <rect x="70" y="15" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="90" y="15" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="110" y="25" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="75" y="45" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="100" y="45" width="12" height="12" rx="2" fill="#0f172a" />
-
-                  <rect x="20" y="75" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="40" y="90" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="15" y="115" width="12" height="12" rx="2" fill="#0f172a" />
-
-                  <rect x="145" y="75" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="165" y="95" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="145" y="115" width="12" height="12" rx="2" fill="#0f172a" />
-
-                  <rect x="70" y="145" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="90" y="165" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="110" y="145" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="140" y="155" width="12" height="12" rx="2" fill="#0f172a" />
-                  <rect x="165" y="165" width="12" height="12" rx="2" fill="#0f172a" />
-
-                  {/* Center branding icon */}
-                  <circle cx="100" cy="100" r="24" fill={isMoMo ? '#db2777' : '#2563eb'} />
-                  <text
-                    x="100"
-                    y="106"
-                    textAnchor="middle"
-                    fill="#ffffff"
-                    fontSize="16"
-                    fontWeight="bold"
-                    fontFamily="sans-serif"
-                  >
-                    {isMoMo ? 'MoMo' : 'QR'}
-                  </text>
-                </svg>
-                <div className="absolute top-1/2 left-0 right-0 h-0.5 bg-blue-500/50 shadow-md animate-pulse pointer-events-none" />
+                  {isMoMo ? 'MoMo' : 'VNPAY'}
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-                Mở ứng dụng {isMoMo ? 'Ví MoMo' : 'Ngân hàng hỗ trợ VNPAY-QR'} quét mã để thanh toán.
-              </p>
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                  Dùng camera điện thoại (cùng Wi-Fi) quét mã QR để mở trang xác nhận {brandName}. Máy tính sẽ tự động chuyển trang sau khi bạn xác nhận.
+                </p>
+                {mobileConfirmUrl && (
+                  <a
+                    href={mobileConfirmUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block text-[11px] font-medium text-primary hover:underline"
+                  >
+                    Mở trang xác nhận QR trong tab mới ↗
+                  </a>
+                )}
+              </div>
             </div>
           ) : (
             <div className="bg-slate-50 dark:bg-slate-900 border rounded-xl p-4 space-y-3 text-xs">
