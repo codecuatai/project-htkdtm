@@ -1,6 +1,17 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useEffect, useState } from 'react'
-import { Edit2, Plus, RotateCcw, Save, StickyNote, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Check,
+  Copy,
+  Edit2,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  StickyNote,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { notesApi, type Note } from '../../../services/api'
 import { Badge } from '../../../components/ui/Badge'
 import { Button } from '../../../components/ui/Button'
@@ -74,6 +85,41 @@ export function countNoteStats(text: string): { words: number; chars: number } {
   }
 }
 
+export function filterNotesByQuery(notes: Note[], query: string): Note[] {
+  if (!Array.isArray(notes) || notes.length === 0) return []
+  const normalized = (query ?? '').trim().toLowerCase()
+  if (!normalized) return [...notes]
+  return notes.filter((note) => (note?.content ?? '').toLowerCase().includes(normalized))
+}
+
+export function formatNotesToMarkdown(notes: Note[], heading?: string): string {
+  const title = heading?.trim() || 'Ghi chú bài học'
+  if (!Array.isArray(notes) || notes.length === 0) {
+    return `# ${title}\n\n_Chưa có ghi chú nào._`
+  }
+
+  const sections = notes.map((note, index) => {
+    const timestampSource = note.updated_at || note.created_at
+    let formattedDate = ''
+    if (timestampSource) {
+      const parsed = new Date(timestampSource)
+      if (!Number.isNaN(parsed.getTime())) {
+        formattedDate = ` (${parsed.toLocaleString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })})`
+      }
+    }
+    const content = (note.content ?? '').trim()
+    return `## Ghi chú ${index + 1}${formattedDate}\n\n${content}`
+  })
+
+  return `# ${title}\n\n${sections.join('\n\n')}`
+}
+
 export function NotesPanel({ courseId, lessonId, lessonTitle }: NotesPanelProps) {
   const toast = useToast()
   const [notes, setNotes] = useState<Note[]>([])
@@ -86,6 +132,8 @@ export function NotesPanel({ courseId, lessonId, lessonTitle }: NotesPanelProps)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editContent, setEditContent] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false)
 
   useEffect(() => {
     const draft = readNoteDraft(courseId, lessonId)
@@ -131,6 +179,25 @@ export function NotesPanel({ courseId, lessonId, lessonTitle }: NotesPanelProps)
   }
 
   const draftStats = countNoteStats(newContent)
+  const filteredNotes = useMemo(
+    () => filterNotesByQuery(notes, searchQuery),
+    [notes, searchQuery]
+  )
+
+  const handleCopyMarkdown = async () => {
+    const heading = lessonTitle ? `Ghi chú – ${lessonTitle}` : 'Ghi chú cá nhân'
+    const markdown = formatNotesToMarkdown(filteredNotes, heading)
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(markdown)
+      }
+      setCopiedMarkdown(true)
+      toast({ type: 'success', title: 'Đã sao chép ghi chú dạng Markdown' })
+      window.setTimeout(() => setCopiedMarkdown(false), 2000)
+    } catch {
+      toast({ type: 'error', title: 'Không thể sao chép ghi chú lúc này' })
+    }
+  }
 
   const handleEdit = (note: Note) => {
     setEditingId(note.id)
@@ -163,11 +230,29 @@ export function NotesPanel({ courseId, lessonId, lessonTitle }: NotesPanelProps)
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 pb-2 border-b border-border">
-        <StickyNote className="h-4 w-4 text-primary" />
-        <h3 className="font-semibold text-foreground text-sm">
-          Ghi chú cá nhân{lessonTitle ? ` – ${lessonTitle}` : ''}
-        </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
+        <div className="flex items-center gap-2 min-w-0">
+          <StickyNote className="h-4 w-4 text-primary shrink-0" />
+          <h3 className="font-semibold text-foreground text-sm truncate">
+            Ghi chú cá nhân{lessonTitle ? ` – ${lessonTitle}` : ''}
+          </h3>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={filteredNotes.length === 0}
+          onClick={() => void handleCopyMarkdown()}
+          icon={
+            copiedMarkdown ? (
+              <Check className="h-3.5 w-3.5 text-emerald-500" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )
+          }
+          className="h-7 px-2.5 text-xs shrink-0"
+        >
+          {copiedMarkdown ? 'Đã sao chép' : 'Sao chép Markdown'}
+        </Button>
       </div>
 
       {/* New note composer */}
@@ -234,7 +319,48 @@ export function NotesPanel({ courseId, lessonId, lessonTitle }: NotesPanelProps)
         </div>
       ) : (
         <div className="space-y-3">
-          {notes.map(note => (
+          {/* Quick search within notes */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nhanh trong ghi chú..."
+                aria-label="Tìm kiếm ghi chú"
+                className="w-full h-8 pl-8 pr-7 rounded-lg border border-input bg-background text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm ghi chú"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {searchQuery.trim() && (
+              <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+                {filteredNotes.length}/{notes.length}
+              </span>
+            )}
+          </div>
+
+          {filteredNotes.length === 0 ? (
+            <div className="py-6 text-center space-y-2 rounded-lg border border-dashed border-border">
+              <p className="text-xs text-muted-foreground">
+                Không tìm thấy ghi chú nào khớp &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <Button size="sm" variant="outline" onClick={() => setSearchQuery('')}>
+                Xóa tìm kiếm
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+          {filteredNotes.map(note => (
             <div key={note.id} className="group rounded-lg border border-border bg-muted/20 p-3 space-y-2">
               {editingId === note.id ? (
                 <>
@@ -283,6 +409,8 @@ export function NotesPanel({ courseId, lessonId, lessonTitle }: NotesPanelProps)
               )}
             </div>
           ))}
+            </div>
+          )}
         </div>
       )}
     </div>
