@@ -1,33 +1,39 @@
 'use client'
 
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   Flag,
   Layers,
   MapPin,
   RefreshCw,
+  Search,
   ShieldCheck,
   Target,
+  X,
 } from 'lucide-react'
 import api, { coursesApi, type Course } from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Badge } from '../../components/ui/Badge'
+import { Progress } from '../../components/ui/Progress'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
 import { normalizeCourseMeta } from '../courses/courseMeta'
 
-type StepStatus = 'achieved' | 'prerequisite' | 'target'
+export type StepStatus = 'achieved' | 'prerequisite' | 'target'
+export type RoadmapFilterStatus = 'all' | 'todo' | 'achieved' | StepStatus
 
-interface RoadmapCourse {
+export interface RoadmapCourse {
   course_id: string
   title: string
   level_label: string
@@ -38,7 +44,7 @@ interface RoadmapCourse {
   price: number
 }
 
-interface RoadmapStep {
+export interface RoadmapStep {
   id: string
   order: number
   skill_name: string
@@ -191,13 +197,132 @@ function buildFallbackRoadmap(courses: Course[], profile: SavedProfile | null): 
   return steps
 }
 
+export interface RoadmapProgressSummary {
+  totalSteps: number
+  achievedCount: number
+  remainingCount: number
+  prereqCount: number
+  targetCount: number
+  totalHours: number
+  percent: number
+}
+
+export function calculateRoadmapProgress(steps: RoadmapStep[]): RoadmapProgressSummary {
+  const totalSteps = steps.length
+  if (totalSteps === 0) {
+    return {
+      totalSteps: 0,
+      achievedCount: 0,
+      remainingCount: 0,
+      prereqCount: 0,
+      targetCount: 0,
+      totalHours: 0,
+      percent: 0,
+    }
+  }
+
+  let achievedCount = 0
+  let prereqCount = 0
+  let targetCount = 0
+  let totalHours = 0
+
+  for (const step of steps) {
+    totalHours += Number.isFinite(step.estimated_hours) ? Math.max(0, step.estimated_hours) : 0
+    if (step.status === 'achieved') {
+      achievedCount += 1
+    } else if (step.status === 'prerequisite') {
+      prereqCount += 1
+    } else {
+      targetCount += 1
+    }
+  }
+
+  const remainingCount = totalSteps - achievedCount
+  const percent = Math.round((achievedCount / totalSteps) * 100)
+
+  return {
+    totalSteps,
+    achievedCount,
+    remainingCount,
+    prereqCount,
+    targetCount,
+    totalHours,
+    percent,
+  }
+}
+
+export function filterRoadmapSteps(
+  steps: RoadmapStep[],
+  filterStatus: RoadmapFilterStatus,
+  searchQuery = ''
+): RoadmapStep[] {
+  const query = searchQuery.trim().toLowerCase()
+
+  return steps.filter((step) => {
+    if (filterStatus === 'achieved' && step.status !== 'achieved') return false
+    if (filterStatus === 'todo' && step.status === 'achieved') return false
+    if (
+      (filterStatus === 'prerequisite' || filterStatus === 'target') &&
+      step.status !== filterStatus
+    ) {
+      return false
+    }
+
+    if (!query) return true
+
+    const matchesSkill =
+      step.skill_name.toLowerCase().includes(query) ||
+      step.description.toLowerCase().includes(query)
+    const matchesCourse = step.courses.some((course) =>
+      course.title.toLowerCase().includes(query)
+    )
+    return matchesSkill || matchesCourse
+  })
+}
+
+export function formatRoadmapSummaryText(careerGoal: string, steps: RoadmapStep[]): string {
+  const progress = calculateRoadmapProgress(steps)
+  const safeGoal = careerGoal.trim() || 'Phát triển năng lực theo mục tiêu'
+
+  if (steps.length === 0) {
+    return `Lộ trình kỹ năng SmartEdu\nMục tiêu: ${safeGoal}\nChưa có chặng kỹ năng nào trong lộ trình.`
+  }
+
+  const lines: string[] = [
+    'Lộ trình kỹ năng SmartEdu',
+    `Mục tiêu: ${safeGoal}`,
+    `Tiến độ: ${progress.achievedCount}/${progress.totalSteps} chặng đạt mục tiêu (${progress.percent}%) · Tổng thời lượng ~${progress.totalHours} giờ`,
+    '',
+  ]
+
+  for (const step of steps) {
+    const statusText = STATUS_META[step.status]?.label || step.status
+    const courseNames =
+      step.courses.length > 0 ? step.courses.map((c) => c.title).join(', ') : 'Chưa gắn khóa học'
+    lines.push(
+      `Bước ${step.order}. [${statusText}] ${step.skill_name} (~${step.estimated_hours} giờ) — Khóa học: ${courseNames}`
+    )
+  }
+
+  return lines.join('\n')
+}
+
 export function SkillRoadmap() {
   const user = useAppStore((s) => s.auth.user)
   const [steps, setSteps] = useState<RoadmapStep[]>([])
   const [careerGoal, setCareerGoal] = useState<string>('Phát triển năng lực theo mục tiêu')
-  const [filterStatus, setFilterStatus] = useState<'all' | StepStatus>('all')
+  const [filterStatus, setFilterStatus] = useState<RoadmapFilterStatus>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [copied, setCopied] = useState(false)
   const [loading, setLoading] = useState(true)
   const [isFallback, setIsFallback] = useState(false)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   const loadRoadmap = useCallback(async () => {
     setLoading(true)
@@ -233,7 +358,7 @@ export function SkillRoadmap() {
     } finally {
       setLoading(false)
     }
-  }, [user?.id])
+  }, [user])
 
   useEffect(() => {
     loadRoadmap()
@@ -245,18 +370,48 @@ export function SkillRoadmap() {
     return next ? next.id : steps[steps.length - 1]?.id || null
   }, [steps])
 
-  const visibleSteps = useMemo(() => {
-    if (filterStatus === 'all') return steps
-    return steps.filter((s) => s.status === filterStatus)
-  }, [steps, filterStatus])
+  const visibleSteps = useMemo(
+    () => filterRoadmapSteps(steps, filterStatus, searchQuery),
+    [steps, filterStatus, searchQuery]
+  )
 
-  const summary = useMemo(() => {
-    const achieved = steps.filter((s) => s.status === 'achieved').length
-    const prereq = steps.filter((s) => s.status === 'prerequisite').length
-    const target = steps.filter((s) => s.status === 'target').length
-    const totalHours = steps.reduce((acc, s) => acc + s.estimated_hours, 0)
-    return { achieved, prereq, target, totalHours }
-  }, [steps])
+  const progress = useMemo(() => calculateRoadmapProgress(steps), [steps])
+
+  const handleCopyRoadmap = async () => {
+    const text = formatRoadmapSummaryText(careerGoal, steps)
+    let success = false
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        success = true
+      }
+    } catch {
+      success = false
+    }
+
+    if (!success && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        success = document.execCommand('copy')
+        document.body.removeChild(textarea)
+      } catch {
+        success = false
+      }
+    }
+
+    if (success) {
+      setCopied(true)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
+    }
+  }
 
   const formatPrice = (price: number) => new Intl.NumberFormat('vi-VN').format(price)
 
@@ -278,50 +433,78 @@ export function SkillRoadmap() {
             </p>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadRoadmap}
-            disabled={loading}
-            icon={<RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />}
-          >
-            Làm mới lộ trình
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleCopyRoadmap}
+              disabled={loading}
+              icon={copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+            >
+              {copied ? 'Đã sao chép' : 'Sao chép lộ trình'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadRoadmap}
+              disabled={loading}
+              icon={<RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />}
+            >
+              Làm mới lộ trình
+            </Button>
+          </div>
+        </div>
+
+        {/* Overall Progress Overview */}
+        <div className="rounded-xl border border-border/70 bg-background/80 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-foreground">
+              Tiến độ hoàn thành lộ trình:{' '}
+              <span className="text-primary tabular-nums">
+                {progress.achievedCount} / {progress.totalSteps} chặng đạt mục tiêu
+              </span>
+            </span>
+            <span className="font-bold text-primary tabular-nums">{progress.percent}%</span>
+          </div>
+          <Progress
+            value={progress.percent}
+            size="md"
+            variant={progress.percent === 100 ? 'success' : 'default'}
+          />
         </div>
 
         {/* Summary Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
           <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3">
             <div className="text-2xs font-semibold text-emerald-700 dark:text-emerald-400">Đã đạt</div>
-            <div className="text-xl font-extrabold text-foreground">{summary.achieved} kỹ năng</div>
+            <div className="text-xl font-extrabold text-foreground">{progress.achievedCount} kỹ năng</div>
           </div>
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
             <div className="text-2xs font-semibold text-amber-700 dark:text-amber-400">Nền tảng cần học</div>
-            <div className="text-xl font-extrabold text-foreground">{summary.prereq} bước</div>
+            <div className="text-xl font-extrabold text-foreground">{progress.prereqCount} bước</div>
           </div>
           <div className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-3">
             <div className="text-2xs font-semibold text-purple-700 dark:text-purple-400">Kỹ năng mục tiêu</div>
-            <div className="text-xl font-extrabold text-foreground">{summary.target} bước</div>
+            <div className="text-xl font-extrabold text-foreground">{progress.targetCount} bước</div>
           </div>
           <div className="rounded-xl border border-border bg-background/80 p-3">
             <div className="text-2xs font-semibold text-muted-foreground">Tổng thời lượng</div>
-            <div className="text-xl font-extrabold text-foreground">~{summary.totalHours} giờ</div>
+            <div className="text-xl font-extrabold text-foreground">~{progress.totalHours} giờ</div>
           </div>
         </div>
 
-        {/* Color Legend & Filter */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/60">
+        {/* Status Filter & Search */}
+        <div className="flex flex-col gap-3 pt-2 border-t border-border/60 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { id: 'all', label: 'Tất cả bước' },
-              { id: 'achieved', label: 'Đã đạt' },
-              { id: 'prerequisite', label: 'Nền tảng cần học trước' },
-              { id: 'target', label: 'Kỹ năng mục tiêu' },
+              { id: 'all' as const, label: `Tất cả (${progress.totalSteps})` },
+              { id: 'todo' as const, label: `Cần học (${progress.remainingCount})` },
+              { id: 'achieved' as const, label: `Đã hoàn thành (${progress.achievedCount})` },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setFilterStatus(tab.id as 'all' | StepStatus)}
+                onClick={() => setFilterStatus(tab.id)}
                 className={cn(
                   'px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all',
                   filterStatus === tab.id
@@ -334,11 +517,34 @@ export function SkillRoadmap() {
             ))}
           </div>
 
-          {isFallback && (
-            <span className="text-2xs text-muted-foreground">
-              Đang hiển thị lộ trình gợi ý từ hồ sơ cục bộ & danh mục khóa học
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm nhanh theo tên kỹ năng hoặc khóa học..."
+                aria-label="Tìm kiếm kỹ năng hoặc khóa học"
+                className="h-8 w-full rounded-xl border border-border bg-background pl-8 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {isFallback && (
+              <span className="text-2xs text-muted-foreground">
+                Đang hiển thị lộ trình gợi ý từ hồ sơ cục bộ & danh mục khóa học
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -353,6 +559,24 @@ export function SkillRoadmap() {
             </Card>
           ))}
         </div>
+      ) : visibleSteps.length === 0 ? (
+        <Card padding="responsive" className="py-10 text-center space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Không tìm thấy chặng kỹ năng nào khớp bộ lọc hiện tại.
+          </p>
+          {(filterStatus !== 'all' || searchQuery) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setFilterStatus('all')
+                setSearchQuery('')
+              }}
+            >
+              Đặt lại bộ lọc
+            </Button>
+          )}
+        </Card>
       ) : (
         <div className="relative pl-6 sm:pl-8 space-y-6">
           {/* Vertical Timeline Connector Line */}
