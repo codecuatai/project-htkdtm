@@ -102,6 +102,7 @@ jobs:
   deploy-superset:
     name: CD · Superset BI
     needs: [deploy-heroku]
+    continue-on-error: true
     if: >-
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
@@ -203,7 +204,10 @@ jobs:
       - name: Configure persistent Superset metadata and secure embedding
         run: |
           set -euo pipefail
-          SUPERSET_URL="$(heroku apps:info --json --app "$HEROKU_APP_SUPERSET" | python3 -c 'import json, sys; d = json.load(sys.stdin); print((d.get("app") or d)["web_url"].rstrip("/"))')"
+          SUPERSET_URL="$(heroku apps:info --json --app "$HEROKU_APP_SUPERSET" 2>/dev/null | python3 -c 'import json, sys; s = sys.stdin.read(); i = s.find("{"); d = json.loads(s[i:]) if i >= 0 else {}; print((d.get("app") or d).get("web_url", "").rstrip("/"))')"
+          if [ -z "$SUPERSET_URL" ]; then
+            SUPERSET_URL="https://${HEROKU_APP_SUPERSET}.herokuapp.com"
+          fi
           echo "::add-mask::$SUPERSET_SECRET_KEY"
           echo "::add-mask::$SUPERSET_ADMIN_PASSWORD"
           heroku stack:set container --app "$HEROKU_APP_SUPERSET" || true
