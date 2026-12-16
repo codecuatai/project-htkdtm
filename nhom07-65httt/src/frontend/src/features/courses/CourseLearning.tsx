@@ -30,6 +30,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
+import { Progress } from '../../components/ui/Progress'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
 import { useLearningHeartbeat } from '../../utils/eventTracker'
@@ -50,6 +51,92 @@ import {
 } from './learning/types'
 import { LessonQuizModal } from './LessonQuizModal'
 import { LessonAssignmentModal } from './LessonAssignmentModal'
+
+const LAST_LESSON_STORAGE_PREFIX = 'smartedu_last_lesson_'
+
+export function getLastLessonStorageKey(courseId: string): string {
+  return `${LAST_LESSON_STORAGE_PREFIX}${courseId}`
+}
+
+function getLearningStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
+export function saveLastViewedLesson(courseId: string, itemIdKey: string): void {
+  const storage = getLearningStorage()
+  if (!storage || !courseId || !itemIdKey) return
+  try {
+    storage.setItem(getLastLessonStorageKey(courseId), itemIdKey)
+  } catch {
+    // Bỏ qua khi localStorage bị khóa hoặc đầy dung lượng
+  }
+}
+
+export function readLastViewedLesson(courseId: string): string | null {
+  const storage = getLearningStorage()
+  if (!storage || !courseId) return null
+  try {
+    const raw = storage.getItem(getLastLessonStorageKey(courseId))
+    if (!raw) return null
+    const trimmed = raw.trim()
+    return trimmed.length > 0 ? trimmed : null
+  } catch {
+    return null
+  }
+}
+
+export function resolveInitialLearningItemKey(
+  availableKeys: string[],
+  options: {
+    itemFromParams?: string | null
+    legacyMaterialId?: string | null
+    lastViewedKey?: string | null
+  }
+): string | null {
+  if (availableKeys.length === 0) return null
+  const availableSet = new Set(availableKeys)
+
+  if (options.itemFromParams && availableSet.has(options.itemFromParams)) {
+    return options.itemFromParams
+  }
+  if (options.legacyMaterialId) {
+    const legacyKey = `material:${options.legacyMaterialId}`
+    if (availableSet.has(legacyKey)) return legacyKey
+  }
+  if (options.lastViewedKey && availableSet.has(options.lastViewedKey)) {
+    return options.lastViewedKey
+  }
+  return availableKeys[0]
+}
+
+export interface CourseProgressSummary {
+  completedCount: number
+  totalCount: number
+  percent: number
+}
+
+export function calculateCourseProgress(
+  completedCount: number,
+  totalCount: number
+): CourseProgressSummary {
+  const safeTotal = Number.isFinite(totalCount) && totalCount > 0 ? Math.floor(totalCount) : 0
+  if (safeTotal === 0) {
+    return { completedCount: 0, totalCount: 0, percent: 0 }
+  }
+  const rawCompleted = Number.isFinite(completedCount) ? Math.floor(completedCount) : 0
+  const safeCompleted = Math.min(safeTotal, Math.max(0, rawCompleted))
+  const percent = Math.round((safeCompleted / safeTotal) * 100)
+  return {
+    completedCount: safeCompleted,
+    totalCount: safeTotal,
+    percent,
+  }
+}
 
 export function CourseLearning() {
   const params = useParams<{ id: string }>()
@@ -190,18 +277,27 @@ export function CourseLearning() {
   const previousItem = currentIndex > 0 ? flatItems[currentIndex - 1] : null
   const nextItem = currentIndex >= 0 && currentIndex < flatItems.length - 1 ? flatItems[currentIndex + 1] : null
 
-  // URL query parameter resolution for current item
+  // URL query parameter & last-viewed lesson resolution for current item
   useEffect(() => {
     if (flatItems.length === 0) return
-    const itemFromParams = searchParams?.get('item')
-    const legacyMaterialId = searchParams?.get('material')
-    const nextKey = itemFromParams || (legacyMaterialId ? `material:${legacyMaterialId}` : itemKey(flatItems[0]))
-    if (flatItems.some((item) => itemKey(item) === nextKey)) {
-      setCurrentItemKey(nextKey)
-    } else {
-      setCurrentItemKey(itemKey(flatItems[0]))
+    const resolved = resolveInitialLearningItemKey(
+      flatItems.map((item) => itemKey(item)),
+      {
+        itemFromParams: searchParams?.get('item'),
+        legacyMaterialId: searchParams?.get('material'),
+        lastViewedKey: id ? readLastViewedLesson(id) : null,
+      }
+    )
+    if (resolved) {
+      setCurrentItemKey(resolved)
     }
-  }, [flatItems, searchParams])
+  }, [flatItems, id, searchParams])
+
+  // Persist current viewed lesson in localStorage for seamless resume
+  useEffect(() => {
+    if (!id || !currentItem) return
+    saveLastViewedLesson(id, itemKey(currentItem))
+  }, [id, currentItem])
 
   // Fetch full lesson detail when switching lessons
   useEffect(() => {
@@ -280,13 +376,49 @@ export function CourseLearning() {
     loadLessonExtras()
   }, [loadLessonExtras])
 
-  const goToItem = (item: LearningItem | null) => {
-    if (!item) return
-    const nextKey = itemKey(item)
-    setCurrentItemKey(nextKey)
-    const nextParams = new URLSearchParams({ item: nextKey, tab: activeTab })
-    router.replace(`${pathname}?${nextParams.toString()}`, { scroll: false })
-  }
+  const goToItem = useCallback(
+    (item: LearningItem | null) => {
+      if (!item) return
+      const nextKey = itemKey(item)
+      setCurrentItemKey(nextKey)
+      if (id) {
+        saveLastViewedLesson(id, nextKey)
+      }
+      const nextParams = new URLSearchParams({ item: nextKey, tab: activeTab })
+      router.replace(`${pathname}?${nextParams.toString()}`, { scroll: false })
+    },
+    [activeTab, id, pathname, router]
+  )
+
+  // Keyboard shortcuts: Alt + ArrowLeft / ArrowRight for prev/next lesson
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (quizModalOpen || assignmentModalOpen) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (event.key === 'ArrowLeft' && previousItem) {
+          event.preventDefault()
+          goToItem(previousItem)
+        } else if (event.key === 'ArrowRight' && nextItem) {
+          event.preventDefault()
+          goToItem(nextItem)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [assignmentModalOpen, goToItem, nextItem, previousItem, quizModalOpen])
 
   const changeTab = (tab: ContextTab) => {
     setActiveTab(tab)
@@ -372,9 +504,10 @@ export function CourseLearning() {
 
   const totalCurriculumItems = totalLessons + totalMaterials
   const totalCompletedItems = completedLessonsCount + completedMaterialsCount
+  const progressSummary = calculateCourseProgress(totalCompletedItems, totalCurriculumItems)
   const overallProgress =
     totalCurriculumItems > 0
-      ? Math.min(100, Math.round((totalCompletedItems / totalCurriculumItems) * 100))
+      ? progressSummary.percent
       : Math.round(enrollment?.progress_percent || 0)
 
   // Loading Skeleton State
@@ -469,6 +602,54 @@ export function CourseLearning() {
           <div className="max-w-5xl mx-auto space-y-5">
             {currentItem ? (
               <>
+                {/* Course Progress Summary & Quick Prev/Next Bar */}
+                <Card padding="sm" className="border-border/60 bg-card/80">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-foreground">
+                          Tiến độ khóa học:{' '}
+                          <span className="text-primary tabular-nums">
+                            {progressSummary.completedCount} / {progressSummary.totalCount} bài đã xong
+                          </span>
+                        </span>
+                        <span className="font-bold text-primary tabular-nums">{overallProgress}%</span>
+                      </div>
+                      <Progress
+                        value={overallProgress}
+                        size="md"
+                        variant={overallProgress === 100 ? 'success' : 'default'}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!previousItem}
+                        title="Bài trước (Alt + ←)"
+                        icon={<ArrowLeft className="h-3.5 w-3.5" />}
+                        onClick={() => goToItem(previousItem)}
+                      >
+                        Bài trước
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!nextItem}
+                        title="Bài tiếp theo (Alt + →)"
+                        iconRight={<ArrowRight className="h-3.5 w-3.5" />}
+                        onClick={() => goToItem(nextItem)}
+                      >
+                        Bài tiếp theo
+                      </Button>
+                      <span className="hidden xl:inline-block text-[11px] text-muted-foreground pl-1">
+                        Phím tắt: Alt + ← / →
+                      </span>
+                    </div>
+                  </div>
+                </Card>
+
                 {/* Lesson Hero Header — ambient gradient, editorial title */}
                 <Card padding="responsive" className="relative overflow-hidden border-border/60 shadow-[0_8px_30px_rgba(0,0,0,0.04)] ring-1 ring-border/40">
                   {/* Ambient wash */}
