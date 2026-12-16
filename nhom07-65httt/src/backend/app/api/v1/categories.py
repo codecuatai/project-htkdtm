@@ -161,6 +161,8 @@ async def update_category(
         name=payload.name,
         description=payload.description,
         icon=payload.icon,
+        image_url=payload.image_url,
+        update_image_url="image_url" in payload.model_fields_set,
     )
     if not category:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")

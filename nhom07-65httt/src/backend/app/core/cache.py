@@ -193,8 +193,8 @@ class RedisCache:
 
     @staticmethod
     def cache_key_categories_tree() -> str:
-        # Version the serialized tree so older partial trees are not reused.
-        return "cache:categories:tree:v2"
+        # Version serialized category fields/tree after fixing legacy URL slugs.
+        return "cache:categories:tree:v3"
 
     @staticmethod
     def cache_key_enrollments(user_id: Any) -> str:

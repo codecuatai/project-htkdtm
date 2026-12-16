@@ -102,6 +102,12 @@ Mở tệp `src/.env` và thay **toàn bộ** giá trị `CHANGE_ME_*` bằng c�
 | `SUPERSET_SECRET_KEY` | Khóa ký phiên Superset (tối thiểu 32 byte) | Sinh giá trị ngẫu nhiên riêng để mã hóa metadata Superset |
 | `SUPERSET_ADMIN_PASSWORD` | Mật khẩu đăng nhập Superset | Sinh mật khẩu mạnh; không dùng lại mật khẩu ứng dụng (`SUPERSET_ADMIN_USER` mặc định là `admin`) |
 
+Workflow CD trên GitHub triển khai Superset thành một Heroku app riêng. Trong
+GitHub Environment `dev`, cần thêm các secret `HEROKU_APP_SUPERSET`,
+`SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_PASSWORD` và `ANALYTICS_RO_PASSWORD`.
+Superset dùng PostgreSQL `DATABASE_URL` của app API để lưu metadata và truy vấn
+Analytics bằng role chỉ đọc. Xem [hướng dẫn triển khai BI](./docs/architecture/bi-dashboards.md).
+
 **Các biến tùy chọn (điền khi cần dùng tính năng tương ứng):**
 - **AI LLM:** Thêm Gemini API key và chọn model trong Admin → Khóa API & AI. Không cần đặt `GEMINI_API_KEY` hoặc `GEMINI_MODEL` trong môi trường chạy.
 - **Đăng nhập OAuth:** cấu hình `GOOGLE_CLIENT_ID`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`; Compose tự chuyển các App ID sang frontend. Khi deploy frontend riêng, đặt `NEXT_PUBLIC_GOOGLE_CLIENT_ID` và `NEXT_PUBLIC_FACEBOOK_APP_ID` trùng các ID backend.

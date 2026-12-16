@@ -17,6 +17,25 @@
    charts và dashboards. Khi container khởi động lại, import dùng UUID ổn định để
    cập nhật thay vì tạo dashboard trùng.
 
+### Triển khai môi trường dev trên Heroku
+
+Workflow CD chạy Superset trong một Heroku app riêng, vì Superset không nằm trong
+container API. Tạo một Heroku app container mới cho Superset, sau đó thêm các
+secret sau trong GitHub → Settings → Environments → `dev`:
+
+- `HEROKU_APP_SUPERSET`: tên app Heroku riêng dành cho Superset.
+- `SUPERSET_SECRET_KEY`: giá trị ngẫu nhiên bền vững, tối thiểu 32 byte.
+- `SUPERSET_ADMIN_PASSWORD`: mật khẩu Superset riêng, tối thiểu 16 ký tự.
+- `ANALYTICS_RO_PASSWORD`: mật khẩu riêng cho database role chỉ đọc.
+
+Workflow lấy `DATABASE_URL` từ app API, tạo và kiểm tra role chỉ đọc `analytics_ro`
+cho các view BI cùng role `superset_meta` riêng trong schema `superset_meta`. Superset
+không dùng thông tin đăng nhập chủ DB của ứng dụng. Workflow lưu mật khẩu metadata
+được tạo ngẫu nhiên trong config của app Superset, khởi tạo ba dashboard, sau đó mới
+trỏ API tới HTTPS URL của app Superset. Heroku cần cho phép chạy thêm một web dyno
+cho app BI. Nếu secret thiếu, app không tồn tại, hoặc database không cho tạo quyền
+chỉ đọc, workflow dừng với lỗi cụ thể thay vì triển khai dashboard giả.
+
 Migration graph có một merge revision sau schema BI và model evaluation; lệnh
 `alembic upgrade head` áp dụng cả hai nhánh bảng trước khi Superset import dashboard.
 

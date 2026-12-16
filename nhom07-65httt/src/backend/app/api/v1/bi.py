@@ -42,6 +42,16 @@ async def _resolve_embedded_uuid(
     auth: dict[str, str],
     write_headers: dict[str, str],
 ) -> str:
+    allowed_domains = [
+        domain.strip().rstrip("/")
+        for domain in settings.SUPERSET_EMBED_ALLOWED_DOMAINS.split(",")
+        if domain.strip()
+    ]
+    if not allowed_domains:
+        raise HTTPException(
+            status_code=503,
+            detail="Chưa cấu hình domain được phép nhúng dashboard Superset.",
+        )
     cached = _EMBEDDED_UUID_CACHE.get(key)
     if cached and cached[0] > time.monotonic():
         return cached[1]
@@ -59,11 +69,20 @@ async def _resolve_embedded_uuid(
 
     embedded = await client.get(f"/api/v1/dashboard/{dash_id}/embedded", headers=auth)
     if embedded.status_code == 200:
-        embedded_uuid = embedded.json()["result"]["uuid"]
+        embedded_config = embedded.json()["result"]
+        embedded_uuid = embedded_config["uuid"]
+        if set(embedded_config.get("allowed_domains", [])) != set(allowed_domains):
+            updated = await client.post(
+                f"/api/v1/dashboard/{dash_id}/embedded",
+                json={"allowed_domains": allowed_domains},
+                headers=write_headers,
+            )
+            updated.raise_for_status()
+            embedded_uuid = updated.json()["result"]["uuid"]
     else:
         created = await client.post(
             f"/api/v1/dashboard/{dash_id}/embedded",
-            json={"allowed_domains": []},
+            json={"allowed_domains": allowed_domains},
             headers=write_headers,
         )
         created.raise_for_status()
@@ -85,10 +104,13 @@ async def bi_embed(
     if key not in DASHBOARD_KEYS:
         raise HTTPException(status_code=400, detail="Unknown dashboard")
     if not settings.SUPERSET_ADMIN_PASSWORD:
-        raise HTTPException(status_code=503, detail="BI service is not configured")
+        raise HTTPException(status_code=503, detail="Superset chưa được cấu hình trên máy chủ.")
 
     try:
-        async with httpx.AsyncClient(base_url=settings.SUPERSET_URL, timeout=60) as client:
+        async with httpx.AsyncClient(
+            base_url=settings.SUPERSET_URL,
+            timeout=httpx.Timeout(10.0, connect=3.0),
+        ) as client:
             token = await _superset_login(client)
             auth = {"Authorization": f"Bearer {token}"}
 
@@ -122,7 +144,7 @@ async def bi_embed(
         raise
     except httpx.HTTPError as exc:
         logger.error("Superset embed failed: %s", exc)
-        raise HTTPException(status_code=502, detail="BI service unavailable") from exc
+        raise HTTPException(status_code=502, detail="Không thể kết nối đến Superset.") from exc
 
     return {
         "superset_url": settings.SUPERSET_PUBLIC_URL.rstrip("/"),

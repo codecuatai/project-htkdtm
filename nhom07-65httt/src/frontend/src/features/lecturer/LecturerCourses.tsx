@@ -13,6 +13,7 @@ import { Modal } from '../../components/ui/Modal'
 import { useLecturerCourses } from '../../hooks/useLecturerCourses'
 import { categoriesApi } from '../../services/api'
 import type { Course, Category } from '../../services/api'
+import { categoryIconFor } from '../../utils/categoryIcon'
 
 export function LecturerCourses() {
   const router = useRouter()
@@ -259,7 +260,7 @@ export function LecturerCourses() {
               <Select
                 value={newCourse.category_id}
                 onChange={(v) => setNewCourse({ ...newCourse, category_id: v })}
-                options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                options={categories.map((cat) => ({ value: cat.id, label: `${categoryIconFor(cat.name, '', cat.icon)} ${cat.name}` }))}
                 placeholder="Chọn danh mục"
                 className="mt-1"
               />
@@ -294,7 +295,7 @@ export function LecturerCourses() {
                 <Select
                   value={editCourse.category_id}
                   onChange={(v) => setEditCourse({ ...editCourse, category_id: v })}
-                  options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                  options={categories.map((cat) => ({ value: cat.id, label: `${categoryIconFor(cat.name, '', cat.icon)} ${cat.name}` }))}
                   className="mt-1.5"
                 />
               </div>

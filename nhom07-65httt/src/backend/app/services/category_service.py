@@ -48,7 +48,9 @@ class CategoryService:
         category_id: UUID,
         name: str | None = None,
         description: str | None = None,
-        icon: str | None = None
+        icon: str | None = None,
+        image_url: str | None = None,
+        update_image_url: bool = False,
     ) -> Category | None:
         category = await self.repo.get_by_id(category_id)
         if not category:
@@ -60,6 +62,8 @@ class CategoryService:
             category.description = description
         if icon is not None:
             category.icon = icon
+        if update_image_url:
+            category.image_url = image_url
 
         return await self.repo.update(category)
 

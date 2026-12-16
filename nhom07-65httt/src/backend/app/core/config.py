@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     # Superset BI embedding (admin-only guest tokens)
     SUPERSET_URL: str = "http://superset:8088"
     SUPERSET_PUBLIC_URL: str = "http://localhost:8088"
+    SUPERSET_EMBED_ALLOWED_DOMAINS: str = (
+        "https://learninghubs.tech,https://www.learninghubs.tech,http://localhost:3000"
+    )
     SUPERSET_ADMIN_USER: str = "admin"
     SUPERSET_ADMIN_PASSWORD: str = ""
 

@@ -19,6 +19,7 @@ import { coursesApi, categoriesApi, type Course, type Category } from '../../ser
 import { Button } from '../../components/ui/Button'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { cn } from '../../utils/cn'
+import { categoryIconFor } from '../../utils/categoryIcon'
 import { normalizeCourseMeta, type CourseKind, type CourseLevel } from './courseMeta'
 import { trackRecommendationClick, trackRecommendationImpression } from '../../utils/eventTracker'
 
@@ -343,7 +344,7 @@ export function CourseCatalog() {
                   : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground border border-border/40'
               )}
             >
-              {cat.icon && <span>{cat.icon}</span>}
+              <span aria-hidden="true">{categoryIconFor(cat.name, '', cat.icon)}</span>
               <span>{cat.name}</span>
             </button>
           ))}

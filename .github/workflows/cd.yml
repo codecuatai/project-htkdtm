@@ -99,9 +99,190 @@ jobs:
         run: |
           heroku run "MIGRATION_MODE=True alembic upgrade head" --app "$HEROKU_APP_NAME"
 
+  deploy-superset:
+    name: CD · Superset BI
+    needs: [deploy-heroku]
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'dev') ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+      HEROKU_APP_API: ${{ secrets.HEROKU_APP_API }}
+      HEROKU_APP_SUPERSET: ${{ secrets.HEROKU_APP_SUPERSET }}
+      SUPERSET_SECRET_KEY: ${{ secrets.SUPERSET_SECRET_KEY }}
+      SUPERSET_ADMIN_PASSWORD: ${{ secrets.SUPERSET_ADMIN_PASSWORD }}
+      ANALYTICS_RO_PASSWORD: ${{ secrets.ANALYTICS_RO_PASSWORD }}
+      SUPERSET_ADMIN_USER: admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Verify Superset deployment secrets
+        run: |
+          for name in HEROKU_API_KEY HEROKU_APP_API HEROKU_APP_SUPERSET SUPERSET_SECRET_KEY SUPERSET_ADMIN_PASSWORD ANALYTICS_RO_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing $name secret in GitHub Environment 'dev'."
+              exit 1
+            fi
+          done
+
+      - name: Install Heroku CLI and PostgreSQL client
+        run: |
+          curl -fsSL https://cli-assets.heroku.com/install-ubuntu.sh | sh
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Login to Heroku Container Registry
+        run: echo "$HEROKU_API_KEY" | docker login --username=_ --password-stdin registry.heroku.com
+
+      - name: Provision the read-only Analytics database role
+        working-directory: nhom07-65httt/src
+        run: |
+          set -euo pipefail
+          DATABASE_URL="$(heroku config:get DATABASE_URL --app "$HEROKU_APP_API")"
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The API Heroku app has no DATABASE_URL config var."
+            exit 1
+          fi
+          echo "::add-mask::$DATABASE_URL"
+          DB_NAME="$(python3 -c 'import sys; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(sys.argv[1]).path.lstrip("/")))' "$DATABASE_URL")"
+          DB_OWNER="$(python3 -c 'import sys; from urllib.parse import unquote, urlsplit; print(unquote(urlsplit(sys.argv[1]).username or ""))' "$DATABASE_URL")"
+          if [ -z "$DB_NAME" ] || [ -z "$DB_OWNER" ]; then
+            echo "::error::Could not read the database name or owner from the API DATABASE_URL."
+            exit 1
+          fi
+          ROLE_AUDIT="$(psql -X -qAt -v ON_ERROR_STOP=1 "$DATABASE_URL" \
+            -v "analytics_ro_password=$ANALYTICS_RO_PASSWORD" \
+            -v "database_name=$DB_NAME" \
+            -v "db_owner=$DB_OWNER" \
+            -f superset/analytics_readonly.sql)"
+          if [ "$ROLE_AUDIT" != "t" ]; then
+            echo "::error::The analytics_ro security audit did not pass."
+            exit 1
+          fi
+          SUPERSET_METADATA_PASSWORD="$(heroku config:get SUPERSET_METADATA_PASSWORD --app "$HEROKU_APP_SUPERSET")"
+          if [ -z "$SUPERSET_METADATA_PASSWORD" ]; then
+            SUPERSET_METADATA_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(36))')"
+          fi
+          echo "::add-mask::$SUPERSET_METADATA_PASSWORD"
+          echo "SUPERSET_METADATA_PASSWORD=$SUPERSET_METADATA_PASSWORD" >> "$GITHUB_ENV"
+          METADATA_AUDIT="$(psql -X -qAt -v ON_ERROR_STOP=1 "$DATABASE_URL" \
+            -v "superset_metadata_password=$SUPERSET_METADATA_PASSWORD" \
+            -v "database_name=$DB_NAME" \
+            -v "db_owner=$DB_OWNER" \
+            -f superset/superset_metadata.sql)"
+          if [ "$METADATA_AUDIT" != "t" ]; then
+            echo "::error::The isolated Superset metadata role audit did not pass."
+            exit 1
+          fi
+          ROLE_READY="$(psql -X -qAt -v ON_ERROR_STOP=1 "$DATABASE_URL" \
+            -c "SELECT has_schema_privilege('analytics_ro', 'analytics', 'USAGE') AND has_table_privilege('analytics_ro', 'analytics.v_bi_d1_dataset_supply', 'SELECT') AND NOT has_table_privilege('analytics_ro', 'analytics.v_bi_d1_dataset_supply', 'INSERT')")"
+          if [ "$ROLE_READY" != "t" ]; then
+            echo "::error::The analytics_ro role is missing required read-only access to the BI views."
+            exit 1
+          fi
+
+      - name: Configure persistent Superset metadata and secure embedding
+        run: |
+          set -euo pipefail
+          DATABASE_URL="$(heroku config:get DATABASE_URL --app "$HEROKU_APP_API")"
+          SUPERSET_URL="$(heroku apps:info --json --app "$HEROKU_APP_SUPERSET" | python3 -c 'import json, sys; print(json.load(sys.stdin)["web_url"].rstrip("/"))')"
+          SUPERSET_ANALYTICS_DATABASE_URI="$(python3 - "$DATABASE_URL" "$ANALYTICS_RO_PASSWORD" <<'PY'
+          import sys
+          from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+
+          database = urlsplit(sys.argv[1])
+          password = quote(sys.argv[2], safe="")
+          host = database.netloc.rsplit("@", 1)[-1]
+          query = dict(parse_qsl(database.query, keep_blank_values=True))
+          query.setdefault("sslmode", "require")
+          authority = "analytics_ro:" + password + "@" + host
+          print(urlunsplit(("postgresql+psycopg2", authority, database.path, urlencode(query), "")))
+          PY
+          )"
+          SUPERSET_METADATA_DATABASE_URI="$(python3 - "$DATABASE_URL" "$SUPERSET_METADATA_PASSWORD" <<'PY'
+          import sys
+          from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+
+          database = urlsplit(sys.argv[1])
+          password = quote(sys.argv[2], safe="")
+          host = database.netloc.rsplit("@", 1)[-1]
+          query = dict(parse_qsl(database.query, keep_blank_values=True))
+          query.setdefault("sslmode", "require")
+          authority = "superset_meta:" + password + "@" + host
+          print(urlunsplit(("postgresql+psycopg2", authority, database.path, urlencode(query), "")))
+          PY
+          )"
+          echo "::add-mask::$DATABASE_URL"
+          echo "::add-mask::$SUPERSET_ANALYTICS_DATABASE_URI"
+          echo "::add-mask::$SUPERSET_METADATA_DATABASE_URI"
+          echo "::add-mask::$SUPERSET_METADATA_PASSWORD"
+          echo "::add-mask::$SUPERSET_SECRET_KEY"
+          echo "::add-mask::$SUPERSET_ADMIN_PASSWORD"
+          heroku stack:set container --app "$HEROKU_APP_SUPERSET"
+          heroku config:set --app "$HEROKU_APP_SUPERSET" \
+            "SUPERSET_SECRET_KEY=$SUPERSET_SECRET_KEY" \
+            "SUPERSET_ADMIN_USER=$SUPERSET_ADMIN_USER" \
+            "SUPERSET_ADMIN_EMAIL=admin@learninghubs.tech" \
+            "SUPERSET_ADMIN_PASSWORD=$SUPERSET_ADMIN_PASSWORD" \
+            "SUPERSET_ANALYTICS_DATABASE_URI=$SUPERSET_ANALYTICS_DATABASE_URI" \
+            "SUPERSET_METADATA_DATABASE_URI=$SUPERSET_METADATA_DATABASE_URI" \
+            "SUPERSET_METADATA_PASSWORD=$SUPERSET_METADATA_PASSWORD" \
+            "SUPERSET_CORS_ORIGINS=https://learninghubs.tech,https://www.learninghubs.tech" \
+            "SUPERSET_COOKIE_SECURE=true" \
+            "SUPERSET_ENABLE_PROXY_FIX=true" \
+            "ANALYTICS_RO_PASSWORD=$ANALYTICS_RO_PASSWORD" \
+            "SKIP_BOOTSTRAP=1"
+          echo "SUPERSET_URL=$SUPERSET_URL" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Superset image
+        uses: docker/build-push-action@v6
+        with:
+          context: nhom07-65httt/src/superset
+          file: nhom07-65httt/src/superset/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          sbom: false
+          outputs: type=docker,dest=/tmp/learninghubs-superset.tar,name=registry.heroku.com/${{ secrets.HEROKU_APP_SUPERSET }}/web,oci-mediatypes=false
+          cache-from: type=gha,scope=heroku-superset
+          cache-to: type=gha,mode=max,scope=heroku-superset
+
+      - name: Push and release Superset
+        run: |
+          docker load --input /tmp/learninghubs-superset.tar
+          docker push "registry.heroku.com/${HEROKU_APP_SUPERSET}/web"
+          heroku container:release web --app "$HEROKU_APP_SUPERSET"
+          heroku ps:scale web=1 --app "$HEROKU_APP_SUPERSET"
+
+      - name: Initialize Superset database and dashboards
+        run: |
+          heroku run "SKIP_BOOTSTRAP=0 BOOTSTRAP_ONLY=1 /app/superset-bootstrap.sh" --app "$HEROKU_APP_SUPERSET"
+          heroku ps:restart web --app "$HEROKU_APP_SUPERSET"
+
+      - name: Point the API to the deployed Superset instance
+        run: |
+          heroku config:set --app "$HEROKU_APP_API" \
+            "SUPERSET_URL=$SUPERSET_URL" \
+            "SUPERSET_PUBLIC_URL=$SUPERSET_URL" \
+            "SUPERSET_EMBED_ALLOWED_DOMAINS=https://learninghubs.tech,https://www.learninghubs.tech,http://localhost:3000" \
+            "SUPERSET_ADMIN_USER=$SUPERSET_ADMIN_USER" \
+            "SUPERSET_ADMIN_PASSWORD=$SUPERSET_ADMIN_PASSWORD"
+
+      - name: Check Superset health
+        run: curl -fsSL --max-time 10 --retry 12 --retry-delay 5 --retry-all-errors "$SUPERSET_URL/health"
+
   deploy-vercel:
     name: CD · Vercel (Frontend)
-    needs: [deploy-heroku]
+    needs: [deploy-heroku, deploy-superset]
     if: >-
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
@@ -149,7 +330,7 @@ jobs:
 
   smoke-test:
     name: CD · Post-Deploy Smoke Test
-    needs: [deploy-heroku, deploy-vercel]
+    needs: [deploy-heroku, deploy-superset, deploy-vercel]
     if: >-
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&

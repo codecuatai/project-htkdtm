@@ -7,7 +7,7 @@ export const categoriesApi = {
   getTree: () => api.get<Category[]>(`/categories/tree`),
   create: (data: { name: string; slug: string; description?: string; icon?: string; image_url?: string; parent_id?: string | null }) =>
     api.post<Category>('/categories', data),
-  update: (id: string, data: { name?: string; description?: string; icon?: string }) =>
+  update: (id: string, data: { name?: string; description?: string; icon?: string; image_url?: string | null }) =>
     api.put<Category>(`/categories/${id}`, data),
   delete: (id: string) => api.delete(`/categories/${id}`),
 }

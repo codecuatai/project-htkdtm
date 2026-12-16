@@ -51,3 +51,4 @@ CORS_OPTIONS = {
 OVERRIDE_HTTP_HEADERS = {"X-Frame-Options": "ALLOWALL"}
 SESSION_COOKIE_SAMESITE = "None"
 SESSION_COOKIE_SECURE = os.environ.get("SUPERSET_COOKIE_SECURE", "false").lower() == "true"
+ENABLE_PROXY_FIX = os.environ.get("SUPERSET_ENABLE_PROXY_FIX", "false").lower() == "true"

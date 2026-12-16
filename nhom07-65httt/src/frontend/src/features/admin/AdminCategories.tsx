@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/Badge'
 import { Modal } from '../../components/ui/Modal'
 import { Input } from '../../components/ui/Input'
 import { useToast } from '../../components/ui/useToast'
+import { categoryIconFor } from '../../utils/categoryIcon'
 
 interface CategoryTree {
   id: string
@@ -16,7 +17,6 @@ interface CategoryTree {
   slug: string
   description: string | null
   icon: string | null
-  image_url: string | null
   parent_id: string | null
   children?: CategoryTree[]
 }
@@ -28,6 +28,21 @@ interface CategoryItem {
   description: string | null
   icon: string | null
   parent_id: string | null
+}
+
+function generateCategorySlug(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+function categorySlug(category: Pick<CategoryTree, 'name' | 'slug'>) {
+  // Old records could have an image URL saved in the slug field; show a valid slug until migrated.
+  return /^https?:\/\//i.test(category.slug) ? generateCategorySlug(category.name) : category.slug
 }
 
 export function AdminCategories() {
@@ -43,7 +58,6 @@ export function AdminCategories() {
 
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
-  const [imageUrl, setImageUrl] = useState('')
   const [description, setDescription] = useState('')
   const [parentId, setParentId] = useState<string>('')
   const [editName, setEditName] = useState('')
@@ -80,21 +94,12 @@ export function AdminCategories() {
 
   const allCategories = flattenTreeItems(tree)
 
-  const generateSlug = (value: string) =>
-    value
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/đ/gi, 'd')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-
   const handleCreate = async () => {
     if (!name.trim()) {
       toast({ type: 'warning', title: 'Vui lòng nhập tên danh mục' })
       return
     }
-    const autoSlug = generateSlug(name)
+    const autoSlug = generateCategorySlug(name)
     if (!autoSlug) {
       toast({ type: 'warning', title: 'Không tạo được slug từ tên danh mục' })
       return
@@ -105,12 +110,12 @@ export function AdminCategories() {
         name: name.trim(),
         slug: autoSlug,
         description: description.trim() || undefined,
-        image_url: imageUrl.trim() || undefined,
+        icon: categoryIconFor(name, autoSlug),
         parent_id: parentId || undefined,
       })
       toast({ type: 'success', title: 'Tạo danh mục thành công' })
       setShowCreateModal(false)
-      setName(''); setSlug(''); setImageUrl(''); setDescription(''); setParentId('')
+      setName(''); setSlug(''); setDescription(''); setParentId('')
       fetchTree()
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string | Array<{ msg?: string }> } } }
@@ -129,6 +134,7 @@ export function AdminCategories() {
       await categoriesApi.update(editingCategory.id, {
         name: editName || undefined,
         description: editDescription || undefined,
+        icon: categoryIconFor(editName || editingCategory.name, editingCategory.slug, editingCategory.icon),
       })
       toast({ type: 'success', title: 'Cập nhật danh mục thành công' })
       setEditingCategory(null)
@@ -158,7 +164,10 @@ export function AdminCategories() {
   }
 
   const openEdit = (cat: CategoryTree) => {
-    setEditingCategory(cat)
+    setEditingCategory({
+      ...cat,
+      slug: categorySlug(cat),
+    })
     setEditName(cat.name)
     setEditDescription(cat.description ?? '')
   }
@@ -167,13 +176,12 @@ export function AdminCategories() {
     setParentId(parentId)
     setName('')
     setSlug('')
-    setImageUrl('')
     setDescription('')
     setShowCreateModal(true)
   }
 
   const resetCreate = () => {
-    setName(''); setSlug(''); setImageUrl(''); setDescription(''); setParentId('')
+    setName(''); setSlug(''); setDescription(''); setParentId('')
     setShowCreateModal(true)
   }
 
@@ -237,15 +245,15 @@ export function AdminCategories() {
         <div className="space-y-4">
           <div>
             <label className="text-sm font-medium text-foreground block mb-1">Tên danh mục *</label>
-            <Input value={name} onChange={value => { setName(value); setSlug(generateSlug(value)) }} placeholder="vd: Lập trình Web" onBlur={() => setSlug(generateSlug(name))} maxLength={100} />
+            <Input value={name} onChange={value => { setName(value); setSlug(generateCategorySlug(value)) }} placeholder="vd: Lập trình Web" onBlur={() => setSlug(generateCategorySlug(name))} maxLength={100} />
           </div>
           <div>
             <label className="text-sm font-medium text-foreground block mb-1">Slug danh mục</label>
-            <Input value={slug} onChange={setSlug} placeholder="lap-trinh-web" hint="Slug được tạo tự động. URL ảnh nhập ở ô bên dưới." maxLength={100} readOnly />
-          </div>
-          <div>
-            <label className="text-sm font-medium text-foreground block mb-1">URL ảnh danh mục</label>
-            <Input type="url" value={imageUrl} onChange={setImageUrl} placeholder="https://example.com/category.jpg" maxLength={500} />
+            <Input value={slug} onChange={setSlug} placeholder="lap-trinh-web" hint="Đường dẫn được tạo tự động từ tên danh mục." maxLength={100} readOnly />
+            <div className="mt-2 flex min-h-10 items-center gap-2 rounded-md border border-border/70 bg-muted/30 px-3">
+              <CategoryThumbnail name={name || 'Danh mục'} icon={name.trim() ? categoryIconFor(name, slug || generateCategorySlug(name)) : '🏷️'} />
+              <span className="text-xs text-muted-foreground">{name.trim() ? `Biểu tượng phù hợp: ${categoryIconFor(name, slug || generateCategorySlug(name))}` : 'Nhập tên để chọn biểu tượng phù hợp'}</span>
+            </div>
           </div>
           <div>
             <label className="text-sm font-medium text-foreground block mb-1">Mô tả</label>
@@ -266,7 +274,7 @@ export function AdminCategories() {
             >
               <option value="">— Không có (Cấp cao nhất) —</option>
               {allCategories.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>{categoryIconFor(c.name, c.slug, c.icon)} {c.name}</option>
               ))}
             </select>
           </div>
@@ -286,8 +294,12 @@ export function AdminCategories() {
               <Input value={editName} onChange={setEditName} placeholder="Tên danh mục" />
             </div>
             <div>
-              <label className="text-sm font-medium text-foreground block mb-1">Đường dẫn (Slug)</label>
-              <div className="px-3 py-2 rounded-lg border border-input bg-muted/30 text-sm text-muted-foreground">{editingCategory.slug}</div>
+              <label className="text-sm font-medium text-foreground block mb-1">Slug</label>
+              <div className="px-3 py-2 rounded-lg border border-input bg-muted/30 text-sm text-muted-foreground">{categorySlug(editingCategory)}</div>
+              <div className="mt-2 flex items-center gap-3 text-sm text-muted-foreground">
+                <CategoryThumbnail name={editName || editingCategory.name} icon={categoryIconFor(editName || editingCategory.name, editingCategory.slug, editingCategory.icon)} />
+                <span>Biểu tượng tự động theo tên danh mục.</span>
+              </div>
             </div>
             <div>
               <label className="text-sm font-medium text-foreground block mb-1">Mô tả</label>
@@ -333,21 +345,22 @@ function CategoryRow({ category, level, onEdit, onDelete, onAddChild }: {
 }) {
   const [expanded, setExpanded] = useState(true)
   const hasChildren = category.children && category.children.length > 0
+  const displaySlug = categorySlug(category)
 
   return (
     <div>
       <div className="flex items-center gap-2 py-2 px-3 rounded-lg hover:bg-muted/50 transition group">
         {hasChildren ? (
-          <button onClick={() => setExpanded(!expanded)} className="p-0.5 hover:bg-muted rounded">
+          <button onClick={() => setExpanded(!expanded)} className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-muted">
             {expanded ? <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />}
           </button>
         ) : (
-          <span className="w-5" />
+          <span className="h-5 w-5 shrink-0" />
         )}
         <div className="flex-1 flex items-center gap-2 min-w-0">
-          {category.icon && <span className="text-base">{category.icon}</span>}
+          <CategoryThumbnail name={category.name} icon={categoryIconFor(category.name, displaySlug, category.icon)} />
           <span className="text-sm font-medium text-foreground truncate">{category.name}</span>
-          <Badge variant="default" label={`${category.slug}`} />
+          <Badge variant="default" label={displaySlug} />
         </div>
         <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition">
           <button
@@ -388,6 +401,14 @@ function CategoryRow({ category, level, onEdit, onDelete, onAddChild }: {
         </div>
       )}
     </div>
+  )
+}
+
+function CategoryThumbnail({ name, icon }: { name: string; icon: string | null }) {
+  return (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted/50 text-base" role="img" aria-label={`Biểu tượng danh mục ${name}`}>
+      {icon || categoryIconFor(name)}
+    </span>
   )
 }
 
