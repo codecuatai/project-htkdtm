@@ -18,8 +18,96 @@ export interface TrackingEventPayload {
   metadata?: Record<string, unknown>
 }
 
+export interface QueuedTrackingEvent extends TrackingEventPayload {
+  occurred_at: string
+}
+
+const EVENT_QUEUE_STORAGE_KEY = 'smartedu_bi_event_queue'
+const MAX_QUEUE_SIZE = 50
+
 // Bộ nhớ tạm chống spam request giống nhau trong khoảng debounceMs
 const recentEventTimestamps = new Map<string, number>()
+let isFlushing = false
+let onlineListenerAttached = false
+
+function readEventQueue(): QueuedTrackingEvent[] {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(EVENT_QUEUE_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed as QueuedTrackingEvent[]
+  } catch {
+    return []
+  }
+}
+
+function writeEventQueue(queue: QueuedTrackingEvent[]): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const trimmed = queue.slice(-MAX_QUEUE_SIZE)
+    if (trimmed.length === 0) {
+      localStorage.removeItem(EVENT_QUEUE_STORAGE_KEY)
+    } else {
+      localStorage.setItem(EVENT_QUEUE_STORAGE_KEY, JSON.stringify(trimmed))
+    }
+  } catch {
+    // Im lặng bỏ qua nếu localStorage bị khóa hoặc hết dung lượng
+  }
+}
+
+function enqueueEvent(event: QueuedTrackingEvent): void {
+  const queue = readEventQueue()
+  queue.push(event)
+  writeEventQueue(queue)
+}
+
+export function getPendingEventCount(): number {
+  return readEventQueue().length
+}
+
+export function clearEventQueue(): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.removeItem(EVENT_QUEUE_STORAGE_KEY)
+  } catch {
+    // Im lặng bỏ qua nếu localStorage bị khóa
+  }
+}
+
+export async function flushPendingEvents(): Promise<number> {
+  if (isFlushing) return 0
+  const snapshot = readEventQueue()
+  if (snapshot.length === 0) return 0
+
+  isFlushing = true
+  let flushedCount = 0
+  try {
+    for (const item of snapshot) {
+      try {
+        await api.post('/events/track', item)
+        flushedCount += 1
+        writeEventQueue(readEventQueue().slice(1))
+      } catch {
+        break
+      }
+    }
+  } finally {
+    isFlushing = false
+  }
+  return flushedCount
+}
+
+function ensureOnlineFlushListener(): void {
+  if (onlineListenerAttached || typeof window === 'undefined') return
+  onlineListenerAttached = true
+  window.addEventListener('online', () => {
+    void flushPendingEvents()
+  })
+}
+
+ensureOnlineFlushListener()
 
 function getDebounceKey(payload: TrackingEventPayload): string {
   return [
@@ -46,13 +134,19 @@ export async function trackEvent(
   }
   recentEventTimestamps.set(key, now)
 
+  const eventBody: QueuedTrackingEvent = {
+    ...payload,
+    occurred_at: new Date().toISOString(),
+  }
+
   try {
-    await api.post('/events/track', {
-      ...payload,
-      occurred_at: new Date().toISOString(),
-    })
+    await api.post('/events/track', eventBody)
+    if (getPendingEventCount() > 0) {
+      void flushPendingEvents()
+    }
   } catch {
-    // Im lặng bỏ qua nếu backend chưa bật endpoint, không làm gián đoạn UX người học
+    // Lưu vào hàng đợi offline để tự động gửi lại khi mạng khôi phục
+    enqueueEvent(eventBody)
   }
 }
 
