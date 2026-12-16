@@ -111,6 +111,15 @@ const FALLBACK_BATCHES: CrawlBatch[] = [
   },
 ]
 
+function getBatchQualityStats(batch: CrawlBatch) {
+  const total = Math.max(0, batch.total_records)
+  const clean = Math.max(0, Math.min(batch.clean_records, total || batch.clean_records))
+  const flagged = Math.max(0, batch.flagged_records)
+  const cleanPercent = total > 0 ? Math.round((clean / total) * 100) : 0
+  const flaggedPercent = total > 0 ? Math.max(0, Math.min(100 - cleanPercent, Math.round((flagged / total) * 100))) : 0
+  return { total, clean, flagged, cleanPercent, flaggedPercent }
+}
+
 export function AdminDatasetGovernance() {
   const user = useAppStore((s) => s.auth.user)
   const toasts = useAppStore((s) => s.toasts)
@@ -157,6 +166,11 @@ export function AdminDatasetGovernance() {
   const selectedBatch = useMemo(
     () => batches.find((b) => b.id === selectedBatchId) || batches[0] || null,
     [batches, selectedBatchId]
+  )
+
+  const selectedStats = useMemo(
+    () => (selectedBatch ? getBatchQualityStats(selectedBatch) : null),
+    [selectedBatch]
   )
 
   const handleMarkReviewed = async (batch: CrawlBatch) => {
@@ -280,6 +294,7 @@ export function AdminDatasetGovernance() {
 
             {batches.map((batch) => {
               const active = selectedBatch?.id === batch.id
+              const stats = getBatchQualityStats(batch)
               return (
                 <button
                   key={batch.id}
@@ -313,10 +328,42 @@ export function AdminDatasetGovernance() {
                   </div>
                   <p className="text-xs font-medium text-foreground">{batch.source_name}</p>
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>Tổng: {batch.total_records} · Sạch: {batch.clean_records}</span>
-                    <span className={batch.flagged_records > 0 ? 'font-semibold text-amber-600' : 'text-emerald-600'}>
-                      Cờ lỗi: {batch.flagged_records}
+                    <span>Tổng: {stats.total} · Sạch: {stats.clean}</span>
+                    <span className={stats.flagged > 0 ? 'font-semibold text-amber-600' : 'text-emerald-600'}>
+                      Cờ lỗi: {stats.flagged}
                     </span>
+                  </div>
+                  <div className="space-y-1 pt-0.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span
+                        className={cn(
+                          'font-semibold',
+                          stats.flagged === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
+                        )}
+                      >
+                        Tỷ lệ sạch: {stats.cleanPercent}%
+                      </span>
+                      <span className="text-muted-foreground">{stats.flagged} cờ lỗi</span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-valuenow={stats.cleanPercent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`Tỷ lệ dữ liệu sạch ${batch.id}: ${stats.cleanPercent}%`}
+                      className="h-2 w-full overflow-hidden rounded-full bg-muted flex"
+                    >
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-300"
+                        style={{ width: `${stats.cleanPercent}%` }}
+                      />
+                      {stats.flagged > 0 && (
+                        <div
+                          className="h-full bg-amber-500 transition-all duration-300"
+                          style={{ width: `${stats.flaggedPercent}%` }}
+                        />
+                      )}
+                    </div>
                   </div>
                 </button>
               )
@@ -327,51 +374,101 @@ export function AdminDatasetGovernance() {
           <div className="lg:col-span-2 space-y-4">
             {selectedBatch && (
               <Card padding="responsive" className="space-y-4">
-                <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold text-foreground">{selectedBatch.source_name}</h2>
-                      {selectedBatch.dataset_version && (
-                        <Badge variant="success" label={`Version: ${selectedBatch.dataset_version}`} />
+                <div className="space-y-3 border-b border-border pb-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg font-bold text-foreground">{selectedBatch.source_name}</h2>
+                        {selectedBatch.dataset_version && (
+                          <Badge variant="success" label={`Version: ${selectedBatch.dataset_version}`} />
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span>Thu thập: {formatTime(selectedBatch.crawled_at)}</span>
+                        <span>Người rà soát: <strong className="text-foreground">{selectedBatch.reviewed_by || 'Chưa có'}</strong></span>
+                        {selectedBatch.published_by && (
+                          <span>
+                            Phát hành bởi: <strong className="text-foreground">{selectedBatch.published_by}</strong> ({formatTime(selectedBatch.published_at)})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {selectedBatch.status === 'staging' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={workingId === selectedBatch.id}
+                          icon={<ShieldCheck className="h-4 w-4" />}
+                          onClick={() => handleMarkReviewed(selectedBatch)}
+                        >
+                          Đề xuất đạt chuẩn
+                        </Button>
+                      )}
+
+                      {/* Strictly visible ONLY to ADMIN, hidden for STAFF */}
+                      {isAdmin && selectedBatch.status !== 'published' && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={workingId === selectedBatch.id}
+                          icon={<Rocket className="h-4 w-4" />}
+                          onClick={() => handlePublishDataset(selectedBatch)}
+                        >
+                          Phát hành dataset_version
+                        </Button>
                       )}
                     </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>Thu thập: {formatTime(selectedBatch.crawled_at)}</span>
-                      <span>Người rà soát: <strong className="text-foreground">{selectedBatch.reviewed_by || 'Chưa có'}</strong></span>
-                      {selectedBatch.published_by && (
-                        <span>
-                          Phát hành bởi: <strong className="text-foreground">{selectedBatch.published_by}</strong> ({formatTime(selectedBatch.published_at)})
+                  </div>
+
+                  {selectedStats && (
+                    <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">
+                          Tỷ lệ dữ liệu sạch{' '}
+                          <strong className="text-foreground">{selectedStats.cleanPercent}%</strong>{' '}
+                          ({selectedStats.clean}/{selectedStats.total} bản ghi)
                         </span>
-                      )}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Sạch: {selectedStats.clean}
+                          </span>
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 font-medium',
+                              selectedStats.flagged > 0
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            )}
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            Cờ lỗi: {selectedStats.flagged}
+                          </span>
+                        </div>
+                      </div>
+                      <div
+                        role="progressbar"
+                        aria-valuenow={selectedStats.cleanPercent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`Tỷ lệ dữ liệu sạch của batch ${selectedBatch.id}`}
+                        className="h-2.5 w-full overflow-hidden rounded-full bg-muted flex"
+                      >
+                        <div
+                          className="h-full bg-emerald-500 transition-all duration-300"
+                          style={{ width: `${selectedStats.cleanPercent}%` }}
+                        />
+                        {selectedStats.flagged > 0 && (
+                          <div
+                            className="h-full bg-amber-500 transition-all duration-300"
+                            style={{ width: `${selectedStats.flaggedPercent}%` }}
+                          />
+                        )}
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 shrink-0">
-                    {selectedBatch.status === 'staging' && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        loading={workingId === selectedBatch.id}
-                        icon={<ShieldCheck className="h-4 w-4" />}
-                        onClick={() => handleMarkReviewed(selectedBatch)}
-                      >
-                        Đề xuất đạt chuẩn
-                      </Button>
-                    )}
-
-                    {/* Strictly visible ONLY to ADMIN, hidden for STAFF */}
-                    {isAdmin && selectedBatch.status !== 'published' && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={workingId === selectedBatch.id}
-                        icon={<Rocket className="h-4 w-4" />}
-                        onClick={() => handlePublishDataset(selectedBatch)}
-                      >
-                        Phát hành dataset_version
-                      </Button>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 {/* Staging Records Table */}
