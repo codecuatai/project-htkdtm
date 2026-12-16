@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Database,
+  Download,
   ExternalLink,
   Lock,
   RefreshCw,
@@ -123,6 +124,38 @@ function getBatchQualityStats(batch: CrawlBatch) {
   return { total, clean, flagged, cleanPercent, flaggedPercent }
 }
 
+const STAGING_NOTES_STORAGE_PREFIX = 'smartedu_staging_notes_'
+
+function readBatchNotes(batchId: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(`${STAGING_NOTES_STORAGE_PREFIX}${batchId}`)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const notes: Record<string, string> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') {
+        notes[key] = value
+      }
+    }
+    return notes
+  } catch {
+    return {}
+  }
+}
+
+function saveBatchNotes(batchId: string, notes: Record<string, string>): void {
+  try {
+    localStorage.setItem(`${STAGING_NOTES_STORAGE_PREFIX}${batchId}`, JSON.stringify(notes))
+  } catch {
+    // Ignore storage quota or private mode errors
+  }
+}
+
+function escapeCsvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`
+}
+
 export function AdminDatasetGovernance() {
   const user = useAppStore((s) => s.auth.user)
   const toasts = useAppStore((s) => s.toasts)
@@ -138,6 +171,7 @@ export function AdminDatasetGovernance() {
   const [isFallback, setIsFallback] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [qualityFilter, setQualityFilter] = useState<QualityFilter>('all')
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({})
 
   const loadBatches = useCallback(async () => {
     setLoading(true)
@@ -202,6 +236,74 @@ export function AdminDatasetGovernance() {
       )
     })
   }, [selectedBatch, searchQuery, qualityFilter])
+
+  useEffect(() => {
+    if (!selectedBatch?.id) {
+      setReviewNotes({})
+      return
+    }
+    setReviewNotes(readBatchNotes(selectedBatch.id))
+  }, [selectedBatch?.id])
+
+  const handleNoteChange = (batchId: string, recordId: string, value: string) => {
+    setReviewNotes((prev) => {
+      const next = { ...prev }
+      if (value) {
+        next[recordId] = value
+      } else {
+        delete next[recordId]
+      }
+      saveBatchNotes(batchId, next)
+      return next
+    })
+  }
+
+  const handleExportCsv = () => {
+    if (!selectedBatch || filteredRecords.length === 0) return
+
+    const headers = [
+      'batch_id',
+      'record_id',
+      'title',
+      'source_platform',
+      'level',
+      'source_url',
+      'quality_flags',
+      'review_note',
+    ]
+
+    const rows = filteredRecords.map((rec) => [
+      selectedBatch.id,
+      rec.id,
+      rec.title,
+      rec.source_platform,
+      rec.level,
+      rec.source_url,
+      rec.quality_flags.join('; '),
+      reviewNotes[rec.id] ?? '',
+    ])
+
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows]
+        .map((row) => row.map((cell) => escapeCsvCell(String(cell))).join(','))
+        .join('\r\n')
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `staging-${selectedBatch.id}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+
+    toasts.add({
+      type: 'success',
+      title: `Đã xuất ${filteredRecords.length} bản ghi staging ra file CSV`,
+    })
+  }
 
   const handleMarkReviewed = async (batch: CrawlBatch) => {
     setWorkingId(batch.id)
@@ -507,9 +609,20 @@ export function AdminDatasetGovernance() {
                     <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Bản ghi Staging & Đối chiếu nguồn ({filteredRecords.length}/{recordCounts.all})
                     </h3>
-                    <span className="text-xs text-muted-foreground">
-                      Khớp bộ lọc: <strong className="text-foreground">{filteredRecords.length}</strong> / {recordCounts.all} bản ghi
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        Khớp bộ lọc: <strong className="text-foreground">{filteredRecords.length}</strong> / {recordCounts.all} bản ghi
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={<Download className="h-4 w-4" />}
+                        onClick={handleExportCsv}
+                        disabled={filteredRecords.length === 0}
+                      >
+                        Xuất CSV
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -567,13 +680,14 @@ export function AdminDatasetGovernance() {
                           <th className="px-3 py-2.5 font-semibold">Khóa học tham khảo</th>
                           <th className="px-3 py-2.5 font-semibold">Cấp độ</th>
                           <th className="px-3 py-2.5 font-semibold">Quality Flags</th>
+                          <th className="px-3 py-2.5 font-semibold">Ghi chú rà soát</th>
                           <th className="px-3 py-2.5 font-semibold text-right">Đối chiếu</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
                         {filteredRecords.length === 0 ? (
                           <tr>
-                            <td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">
+                            <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
                               Không tìm thấy bản ghi staging nào khớp bộ lọc.
                             </td>
                           </tr>
@@ -602,6 +716,16 @@ export function AdminDatasetGovernance() {
                                     ))}
                                   </div>
                                 )}
+                              </td>
+                              <td className="px-3 py-3 min-w-[180px]">
+                                <input
+                                  type="text"
+                                  value={reviewNotes[rec.id] ?? ''}
+                                  onChange={(e) => handleNoteChange(selectedBatch.id, rec.id, e.target.value)}
+                                  placeholder="Nhập ghi chú rà soát..."
+                                  aria-label={`Ghi chú rà soát cho ${rec.title}`}
+                                  className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                />
                               </td>
                               <td className="px-3 py-3 text-right">
                                 <a
