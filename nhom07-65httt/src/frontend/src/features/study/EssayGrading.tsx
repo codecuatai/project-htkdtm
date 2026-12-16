@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { PenLine, Sparkles, FileText, CheckCircle2, Award, RotateCcw, FileQuestion } from 'lucide-react'
+import { PenLine, Sparkles, FileText, CheckCircle2, Award, RotateCcw, FileQuestion, Check, Copy } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -15,10 +15,184 @@ import { useToast } from '../../components/ui/useToast'
 import { studyApi } from '../../services/api'
 import { useJobPolling, type JobStatus } from '../../hooks/useJobPolling'
 
-interface GradingResult {
+export interface GradingResult {
   score: number
   feedback: string
   comparisons: Array<{ student_point: string; source_match: string; similarity: number; assessment: string }>
+}
+
+export const ESSAY_DRAFT_STORAGE_KEY = 'smartedu_essay_draft'
+
+export interface EssayTextStats {
+  words: number
+  chars: number
+  paragraphs: number
+  readingTimeMinutes: number
+}
+
+export interface EssayDraft {
+  selectedDoc: string
+  essay: string
+  updatedAt: string
+}
+
+export function calculateEssayStats(text: string, wordsPerMinute = 200): EssayTextStats {
+  const safe = typeof text === 'string' ? text : ''
+  const trimmed = safe.trim()
+  const words = trimmed ? trimmed.split(/\s+/).length : 0
+  const paragraphs = trimmed
+    ? trimmed.split(/\n\s*\n+/).filter((p) => p.trim().length > 0).length
+    : 0
+  const wpm = Number.isFinite(wordsPerMinute) && wordsPerMinute > 0 ? wordsPerMinute : 200
+  const readingTimeMinutes = words === 0 ? 0 : Math.max(1, Math.ceil(words / wpm))
+
+  return {
+    words,
+    chars: safe.length,
+    paragraphs,
+    readingTimeMinutes,
+  }
+}
+
+export function readEssayDraft(): EssayDraft | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(ESSAY_DRAFT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return null
+    }
+    const obj = parsed as Partial<EssayDraft>
+    const selectedDoc = typeof obj.selectedDoc === 'string' ? obj.selectedDoc : ''
+    const essay = typeof obj.essay === 'string' ? obj.essay : ''
+    const updatedAt = typeof obj.updatedAt === 'string' ? obj.updatedAt : ''
+
+    if (!essay.trim() && !selectedDoc.trim()) {
+      return null
+    }
+
+    return { selectedDoc, essay, updatedAt }
+  } catch {
+    return null
+  }
+}
+
+export function saveEssayDraft(draft: { selectedDoc?: string; essay: string }): void {
+  if (typeof window === 'undefined') return
+  try {
+    const selectedDoc = typeof draft.selectedDoc === 'string' ? draft.selectedDoc : ''
+    const essay = typeof draft.essay === 'string' ? draft.essay : ''
+    if (!essay.trim() && !selectedDoc.trim()) {
+      window.localStorage.removeItem(ESSAY_DRAFT_STORAGE_KEY)
+      return
+    }
+    const payload: EssayDraft = {
+      selectedDoc,
+      essay,
+      updatedAt: new Date().toISOString(),
+    }
+    window.localStorage.setItem(ESSAY_DRAFT_STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // ignore storage quota/private mode errors
+  }
+}
+
+export function clearEssayDraft(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(ESSAY_DRAFT_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export type EssayReadinessLevel = 'empty' | 'too_short' | 'needs_structure' | 'ready'
+
+export interface EssayReadinessResult {
+  level: EssayReadinessLevel
+  isReady: boolean
+  label: string
+  badgeVariant: 'default' | 'warning' | 'info' | 'success'
+  warnings: string[]
+}
+
+export function evaluateEssayReadiness(text: string, minWords = 50): EssayReadinessResult {
+  const stats = calculateEssayStats(text)
+  const threshold = Number.isFinite(minWords) && minWords > 0 ? minWords : 50
+
+  if (stats.words === 0) {
+    return {
+      level: 'empty',
+      isReady: false,
+      label: 'Chưa có nội dung',
+      badgeVariant: 'default',
+      warnings: ['Vui lòng nhập nội dung bài luận trước khi nộp chấm.'],
+    }
+  }
+
+  if (stats.words < threshold) {
+    return {
+      level: 'too_short',
+      isReady: false,
+      label: 'Bài viết còn ngắn',
+      badgeVariant: 'warning',
+      warnings: [
+        `Bài luận hiện có ${stats.words} từ, nên đạt tối thiểu ${threshold} từ để AI đánh giá chính xác.`,
+      ],
+    }
+  }
+
+  if (stats.paragraphs < 2) {
+    return {
+      level: 'needs_structure',
+      isReady: true,
+      label: 'Nên tách đoạn rõ hơn',
+      badgeVariant: 'info',
+      warnings: [
+        'Gợi ý tách bài luận thành ít nhất 2 đoạn để lập luận mạch lạc hơn.',
+      ],
+    }
+  }
+
+  return {
+    level: 'ready',
+    isReady: true,
+    label: 'Sẵn sàng nộp chấm',
+    badgeVariant: 'success',
+    warnings: [],
+  }
+}
+
+export function formatGradingReportText(
+  result: GradingResult | null,
+  documentName?: string
+): string {
+  if (!result) {
+    return 'Chưa có kết quả chấm điểm bài luận.'
+  }
+
+  const lines: string[] = [
+    'BÁO CÁO CHẤM BÀI LUẬN AI · SMARTEDU',
+    ...(documentName?.trim() ? [`Tài liệu đối chiếu: ${documentName.trim()}`] : []),
+    `Điểm số: ${result.score}/10`,
+    '',
+    'Nhận xét & Góp ý:',
+    result.feedback?.trim() || 'Không có nhận xét chi tiết.',
+  ]
+
+  if (Array.isArray(result.comparisons) && result.comparisons.length > 0) {
+    lines.push('', 'Đối chiếu với nguồn tài liệu:')
+    result.comparisons.forEach((c, idx) => {
+      const simPct = Math.round((c.similarity ?? 0) * 100)
+      lines.push(`${idx + 1}. [${c.assessment} · ${simPct}%] ${c.student_point}`)
+      if (c.source_match) {
+        lines.push(`   Nguồn đối chiếu: ${c.source_match}`)
+      }
+    })
+  }
+
+  return lines.join('\n')
 }
 
 export function EssayGrading() {
@@ -26,10 +200,14 @@ export function EssayGrading() {
   const toast = useToast()
   const readyDocs = docs.filter((d) => d.status === 'ready')
 
-  const [selectedDoc, setSelectedDoc] = useState('')
-  const [essay, setEssay] = useState('')
+  const [selectedDoc, setSelectedDoc] = useState(() => readEssayDraft()?.selectedDoc ?? '')
+  const [essay, setEssay] = useState(() => readEssayDraft()?.essay ?? '')
+  const [restoredDraft, setRestoredDraft] = useState(() =>
+    Boolean(readEssayDraft()?.essay?.trim())
+  )
   const [result, setResult] = useState<GradingResult | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
+  const [copiedReport, setCopiedReport] = useState(false)
 
   const { loading, progress, start, stop, setProgress } = useJobPolling<GradingResult>({
     poll: async (): Promise<{ status: JobStatus; data?: GradingResult; error?: string }> => {
@@ -61,6 +239,25 @@ export function EssayGrading() {
     timeoutTitle: 'Quá thời gian chấm bài luận',
   })
 
+  const handleSelectDoc = (docId: string) => {
+    setSelectedDoc(docId)
+    saveEssayDraft({ selectedDoc: docId, essay })
+  }
+
+  const handleEssayChange = (value: string) => {
+    setEssay(value)
+    saveEssayDraft({ selectedDoc, essay: value })
+    if (!value.trim()) {
+      setRestoredDraft(false)
+    }
+  }
+
+  const handleClearDraft = () => {
+    clearEssayDraft()
+    setEssay('')
+    setRestoredDraft(false)
+  }
+
   const handleGrade = async () => {
     if (!essay.trim()) {
       toast({ type: 'warning', title: 'Vui lòng viết bài luận trước' })
@@ -75,6 +272,8 @@ export function EssayGrading() {
         document_id: selectedDoc,
         essay_text: essay,
       })
+      clearEssayDraft()
+      setRestoredDraft(false)
       setResult(null)
       setJobId(res.data.job_id)
       setProgress(0)
@@ -86,12 +285,30 @@ export function EssayGrading() {
 
   const handleReset = () => {
     stop()
+    clearEssayDraft()
+    setRestoredDraft(false)
     setResult(null)
     setJobId(null)
     setEssay('')
   }
 
-  const wordCount = essay.split(/\s+/).filter(Boolean).length
+  const stats = calculateEssayStats(essay)
+  const readiness = evaluateEssayReadiness(essay)
+  const selectedDocName = readyDocs.find((d) => d.id === selectedDoc)?.name
+
+  const handleCopyReport = async () => {
+    const text = formatGradingReportText(result, selectedDocName)
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      }
+      setCopiedReport(true)
+      toast({ type: 'success', title: 'Đã sao chép nhận xét chấm bài' })
+      window.setTimeout(() => setCopiedReport(false), 2000)
+    } catch {
+      toast({ type: 'error', title: 'Không thể sao chép nhận xét lúc này' })
+    }
+  }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -115,26 +332,54 @@ export function EssayGrading() {
               <FormField label="Tài liệu tham chiếu" required>
                 <Select
                   value={selectedDoc}
-                  onChange={setSelectedDoc}
+                  onChange={handleSelectDoc}
                   placeholder="Chọn tài liệu đối chiếu..."
                   options={readyDocs.map((d) => ({ value: d.id, label: d.name }))}
                 />
               </FormField>
 
+              {(restoredDraft || essay.trim().length > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {restoredDraft ? (
+                    <Badge variant="info" label="Đã khôi phục bản nháp" />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Đang tự động lưu bản nháp</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClearDraft}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-destructive transition-colors"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Xóa nháp</span>
+                  </button>
+                </div>
+              )}
+
               <FormField label="Nội dung bài luận của bạn" required>
                 <Textarea
                   value={essay}
-                  onChange={(e) => setEssay(e.target.value)}
+                  onChange={(e) => handleEssayChange(e.target.value)}
                   placeholder="Viết hoặc dán nội dung bài luận của bạn vào đây..."
                   rows={14}
                 />
               </FormField>
 
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {wordCount} từ
-                </p>
-                <div className="flex gap-2">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {stats.words} từ · {stats.chars} ký tự · {stats.paragraphs} đoạn · ~{stats.readingTimeMinutes} phút đọc
+                  </p>
+                  <Badge variant={readiness.badgeVariant} label={readiness.label} dot />
+                </div>
+
+                {essay.trim().length > 0 && readiness.warnings.length > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
+                    {readiness.warnings[0]}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2 pt-1">
                   <Button onClick={handleReset} variant="ghost" size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />}>
                     Xóa làm lại
                   </Button>
@@ -176,7 +421,23 @@ export function EssayGrading() {
                     {result.score >= 8 ? 'Bài viết rất xuất sắc!' : result.score >= 6 ? 'Tốt, còn một số điểm cần cải thiện' : 'Cần đào sâu nội dung hơn'}
                   </p>
                 </div>
-                <Award className="ml-auto h-5 w-5 text-accent" />
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCopyReport()}
+                    icon={
+                      copiedReport ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )
+                    }
+                  >
+                    {copiedReport ? 'Đã sao chép' : 'Sao chép nhận xét'}
+                  </Button>
+                  <Award className="h-5 w-5 text-accent shrink-0" />
+                </div>
               </div>
 
               <div className="mt-4">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   Copy,
@@ -7,7 +7,9 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  Search,
   Sparkles,
+  X,
 } from 'lucide-react'
 import { Transformer } from 'markmap-lib'
 import { Markmap } from 'markmap-view'
@@ -20,6 +22,145 @@ interface InteractiveMindmapProps {
   className?: string
   onRegenerate?: () => void
   isRegenerating?: boolean
+}
+
+export interface MindmapOutlineNode {
+  id: string
+  label: string
+  depth: number
+  children: MindmapOutlineNode[]
+}
+
+function cleanNodeLabel(raw: string): string {
+  return raw
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+}
+
+export function parseMindmapNodes(markdown: string): MindmapOutlineNode[] {
+  if (typeof markdown !== 'string' || !markdown.trim()) return []
+
+  const roots: MindmapOutlineNode[] = []
+  const stack: MindmapOutlineNode[] = []
+  const lines = markdown.split(/\r?\n/)
+  let lastHeadingDepth = 0
+  let counter = 0
+
+  for (const rawLine of lines) {
+    if (!rawLine.trim()) continue
+
+    const headingMatch = rawLine.match(/^\s*(#{1,6})\s+(.+)$/)
+    const bulletMatch = rawLine.match(/^(\s*)[-*+]\s+(.+)$/)
+
+    let depth: number
+    let rawLabel: string
+
+    if (headingMatch) {
+      depth = headingMatch[1].length - 1
+      rawLabel = headingMatch[2]
+      lastHeadingDepth = depth
+    } else if (bulletMatch) {
+      const indentSpaces = bulletMatch[1].replace(/\t/g, '  ').length
+      const indentLevel = Math.floor(indentSpaces / 2)
+      depth = lastHeadingDepth + 1 + indentLevel
+      rawLabel = bulletMatch[2]
+    } else {
+      continue
+    }
+
+    const label = cleanNodeLabel(rawLabel)
+    if (!label) continue
+
+    counter += 1
+    const node: MindmapOutlineNode = {
+      id: `node-${counter}`,
+      label,
+      depth,
+      children: [],
+    }
+
+    while (stack.length > 0 && stack[stack.length - 1].depth >= depth) {
+      stack.pop()
+    }
+
+    if (stack.length === 0) {
+      roots.push(node)
+    } else {
+      stack[stack.length - 1].children.push(node)
+    }
+
+    stack.push(node)
+  }
+
+  return roots
+}
+
+export function searchMindmapNodes(
+  input: string | MindmapOutlineNode[],
+  query: string
+): MindmapOutlineNode[] {
+  const normalizedQuery = (query ?? '').trim().toLowerCase()
+  if (!normalizedQuery) return []
+
+  const roots = typeof input === 'string' ? parseMindmapNodes(input) : input
+  if (!Array.isArray(roots) || roots.length === 0) return []
+
+  const matches: MindmapOutlineNode[] = []
+
+  const traverse = (nodes: MindmapOutlineNode[]) => {
+    for (const node of nodes) {
+      if ((node?.label ?? '').toLowerCase().includes(normalizedQuery)) {
+        matches.push(node)
+      }
+      if (Array.isArray(node?.children) && node.children.length > 0) {
+        traverse(node.children)
+      }
+    }
+  }
+
+  traverse(roots)
+  return matches
+}
+
+export function exportMindmapToMarkdown(
+  input: string | MindmapOutlineNode[],
+  rootTitle?: string
+): string {
+  const roots = typeof input === 'string' ? parseMindmapNodes(input) : input
+  const safeTitle = rootTitle?.trim() || ''
+
+  if (!Array.isArray(roots) || roots.length === 0) {
+    return safeTitle ? `# ${safeTitle}\n\n_Chưa có nội dung sơ đồ tư duy._` : ''
+  }
+
+  const lines: string[] = []
+
+  const renderNode = (node: MindmapOutlineNode, level: number) => {
+    const label = (node.label ?? '').trim()
+    if (!label) return
+    if (level === 0) {
+      lines.push(`# ${label}`)
+    } else if (level === 1) {
+      lines.push(`## ${label}`)
+    } else {
+      const indent = '  '.repeat(level - 2)
+      lines.push(`${indent}- ${label}`)
+    }
+
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        renderNode(child, level + 1)
+      }
+    }
+  }
+
+  for (const root of roots) {
+    renderNode(root, 0)
+  }
+
+  return lines.join('\n')
 }
 
 const transformer = new Transformer()
@@ -35,6 +176,13 @@ export function InteractiveMindmap({
   const svgRef = useRef<SVGSVGElement | null>(null)
   const markmapInstanceRef = useRef<Markmap | null>(null)
   const [copied, setCopied] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+
+  const outlineNodes = useMemo(() => parseMindmapNodes(markdown), [markdown])
+  const matchedNodes = useMemo(
+    () => searchMindmapNodes(outlineNodes, searchQuery),
+    [outlineNodes, searchQuery]
+  )
 
   useEffect(() => {
     if (!svgRef.current || !markdown) return
@@ -97,11 +245,18 @@ export function InteractiveMindmap({
     }
   }
 
-  const handleCopyMarkdown = () => {
-    navigator.clipboard.writeText(markdown)
-    setCopied(true)
-    toast({ type: 'success', title: 'Đã sao chép cấu trúc Markdown' })
-    setTimeout(() => setCopied(false), 2000)
+  const handleCopyMarkdown = async () => {
+    const formatted = exportMindmapToMarkdown(outlineNodes, title) || markdown
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(formatted)
+      }
+      setCopied(true)
+      toast({ type: 'success', title: 'Đã sao chép cấu trúc Markdown' })
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast({ type: 'error', title: 'Không thể sao chép Markdown' })
+    }
   }
 
   return (
@@ -153,12 +308,12 @@ export function InteractiveMindmap({
 
           <button
             type="button"
-            onClick={handleCopyMarkdown}
+            onClick={() => void handleCopyMarkdown()}
             className="flex h-7 items-center gap-1 px-2 rounded-lg border border-border/80 bg-background hover:bg-muted text-foreground transition-colors text-2xs font-medium cursor-pointer"
             title="Sao chép Markdown"
           >
             {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-            <span className="hidden md:inline">Sao chép</span>
+            <span className="hidden md:inline">{copied ? 'Đã sao chép' : 'Sao chép Markdown'}</span>
           </button>
 
           <button
@@ -184,6 +339,57 @@ export function InteractiveMindmap({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Node Quick Search Bar */}
+      <div className="border-b border-border/60 bg-background/80 px-3 py-2 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm nhanh node trong sơ đồ tư duy..."
+              aria-label="Tìm kiếm node mindmap"
+              className="w-full h-7 pl-8 pr-7 rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Xóa từ khóa tìm node"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          {searchQuery.trim() && (
+            <span className="text-2xs font-semibold text-primary tabular-nums">
+              {matchedNodes.length} node khớp
+            </span>
+          )}
+        </div>
+
+        {searchQuery.trim() && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {matchedNodes.length === 0 ? (
+              <span className="text-2xs text-muted-foreground">
+                Không tìm thấy node phù hợp với &ldquo;{searchQuery.trim()}&rdquo;.
+              </span>
+            ) : (
+              matchedNodes.slice(0, 8).map((node) => (
+                <span
+                  key={node.id}
+                  className="inline-flex items-center rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary"
+                >
+                  {node.label}
+                </span>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       {/* SVG Canvas */}
