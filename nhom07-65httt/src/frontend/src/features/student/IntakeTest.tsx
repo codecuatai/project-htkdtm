@@ -1,13 +1,15 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Award,
   CheckCircle2,
   ClipboardCheck,
+  FastForward,
   RotateCcw,
   Save,
   Sparkles,
@@ -160,6 +162,57 @@ export function clearIntakeDraft(userKey?: string): void {
   }
 }
 
+export interface IntakeProgressSummary {
+  totalQuestions: number
+  answeredCount: number
+  unansweredIndices: number[]
+  unansweredIds: string[]
+  completionPercent: number
+  isComplete: boolean
+}
+
+export function evaluateIntakeProgress(
+  questionIds: Array<string | number>,
+  answers: IntakeDraftAnswers
+): IntakeProgressSummary {
+  const totalQuestions = questionIds.length
+  if (totalQuestions === 0) {
+    return {
+      totalQuestions: 0,
+      answeredCount: 0,
+      unansweredIndices: [],
+      unansweredIds: [],
+      completionPercent: 0,
+      isComplete: false,
+    }
+  }
+
+  const unansweredIndices: number[] = []
+  const unansweredIds: string[] = []
+  let answeredCount = 0
+
+  questionIds.forEach((qid, idx) => {
+    const key = String(qid)
+    const value = answers[key]
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+      answeredCount += 1
+    } else {
+      unansweredIndices.push(idx)
+      unansweredIds.push(key)
+    }
+  })
+
+  const completionPercent = Math.round((answeredCount / totalQuestions) * 100)
+  return {
+    totalQuestions,
+    answeredCount,
+    unansweredIndices,
+    unansweredIds,
+    completionPercent,
+    isComplete: unansweredIndices.length === 0,
+  }
+}
+
 export function IntakeTest() {
   const router = useRouter()
   const toast = useToast()
@@ -234,8 +287,24 @@ export function IntakeTest() {
   }, [storageKey])
 
   const currentQuestion = questions[currentIndex] || questions[0]
-  const answeredCount = questions.filter((q) => typeof answers[String(q.id)] === 'number').length
-  const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0
+  const intakeProgress = useMemo(
+    () =>
+      evaluateIntakeProgress(
+        questions.map((q) => q.id),
+        answers
+      ),
+    [questions, answers]
+  )
+  const answeredCount = intakeProgress.answeredCount
+  const progressPct = intakeProgress.completionPercent
+
+  const handleJumpToNextUnanswered = () => {
+    if (intakeProgress.unansweredIndices.length === 0) return
+    const nextAfterCurrent = intakeProgress.unansweredIndices.find((idx) => idx > currentIndex)
+    setCurrentIndex(
+      nextAfterCurrent !== undefined ? nextAfterCurrent : intakeProgress.unansweredIndices[0]
+    )
+  }
 
   const handleSelectOption = (optionIndex: number) => {
     const next = {
@@ -499,6 +568,61 @@ export function IntakeTest() {
         />
       </div>
 
+      {/* Quick Question Navigation */}
+      <Card padding="sm" className="border-border bg-surface-elevated space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+            <span className="font-semibold uppercase tracking-wider text-foreground">
+              Điều hướng nhanh
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/20 border border-emerald-500/50" />
+              Đã làm ({answeredCount})
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-sm bg-muted border border-border" />
+              Chưa làm ({intakeProgress.unansweredIndices.length})
+            </span>
+          </div>
+
+          {!intakeProgress.isComplete && (
+            <Button
+              size="sm"
+              variant="outline"
+              icon={<FastForward className="h-3.5 w-3.5" />}
+              onClick={handleJumpToNextUnanswered}
+            >
+              Câu chưa làm tiếp theo
+            </Button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {questions.map((q, idx) => {
+            const isAnswered = typeof answers[String(q.id)] === 'number'
+            const isActive = idx === currentIndex
+            return (
+              <button
+                key={q.id}
+                type="button"
+                onClick={() => setCurrentIndex(idx)}
+                aria-label={`Câu ${idx + 1}${isAnswered ? ' (đã làm)' : ' (chưa làm)'}`}
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-lg text-xs font-semibold transition-all',
+                  isActive
+                    ? 'bg-primary text-primary-foreground ring-2 ring-primary/30 ring-offset-1'
+                    : isAnswered
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25'
+                      : 'bg-muted text-muted-foreground border border-border hover:text-foreground'
+                )}
+              >
+                {idx + 1}
+              </button>
+            )
+          })}
+        </div>
+      </Card>
+
       {/* Question Card */}
       <Card padding="responsive" className="border-border shadow-soft bg-surface-elevated space-y-6">
         <h2 className="text-lg sm:text-xl font-semibold text-foreground leading-snug">
@@ -536,6 +660,33 @@ export function IntakeTest() {
             )
           })}
         </div>
+
+        {/* Pre-Submit Completion Status */}
+        {!intakeProgress.isComplete ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>
+                Còn <strong>{intakeProgress.unansweredIndices.length}</strong> câu chưa trả lời (
+                {intakeProgress.unansweredIndices
+                  .slice(0, 5)
+                  .map((i) => `Câu ${i + 1}`)
+                  .join(', ')}
+                {intakeProgress.unansweredIndices.length > 5 ? ', ...' : ''}). Hãy hoàn thành đủ trước khi nộp bài.
+              </span>
+            </div>
+            <Button size="sm" variant="outline" onClick={handleJumpToNextUnanswered}>
+              Đi tới câu chưa làm
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              Đã trả lời đủ {intakeProgress.totalQuestions}/{intakeProgress.totalQuestions} câu — bạn có thể nộp bài ngay.
+            </span>
+          </div>
+        )}
 
         {/* Navigation Buttons */}
         <div className="flex items-center justify-between border-t border-border pt-4">
