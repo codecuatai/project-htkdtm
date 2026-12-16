@@ -7,8 +7,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'superset_meta')
 
 ALTER ROLE superset_meta
     LOGIN PASSWORD :'superset_metadata_password'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION
-    NOBYPASSRLS CONNECTION LIMIT 5;
+    CONNECTION LIMIT 5;
 ALTER ROLE superset_meta SET search_path = superset_meta;
 
 SELECT format('REVOKE %I FROM superset_meta', granted_role.rolname)

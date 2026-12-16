@@ -7,8 +7,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'analytics_ro')
 
 ALTER ROLE analytics_ro
     LOGIN PASSWORD :'analytics_ro_password'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION
-    NOBYPASSRLS CONNECTION LIMIT 5;
+    CONNECTION LIMIT 5;
 ALTER ROLE analytics_ro SET default_transaction_read_only = on;
 ALTER ROLE analytics_ro SET search_path = analytics;
 
