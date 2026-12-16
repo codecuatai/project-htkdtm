@@ -26,11 +26,15 @@ const EVENT_QUEUE_STORAGE_KEY = 'smartedu_bi_event_queue'
 const MAX_QUEUE_SIZE = 50
 const BEACON_TRACK_URL = '/api/v1/events/track'
 const MIN_HEARTBEAT_FLUSH_SECONDS = 5
+const SESSION_ID_STORAGE_KEY = 'smartedu_bi_session_id'
+const MAX_DEBOUNCE_CACHE_SIZE = 200
+const DEBOUNCE_ENTRY_TTL_MS = 60_000
 
 // Bộ nhớ tạm chống spam request giống nhau trong khoảng debounceMs
 const recentEventTimestamps = new Map<string, number>()
 let isFlushing = false
 let onlineListenerAttached = false
+let memorySessionId: string | null = null
 
 function readEventQueue(): QueuedTrackingEvent[] {
   if (typeof localStorage === 'undefined') return []
@@ -111,6 +115,82 @@ function ensureOnlineFlushListener(): void {
 
 ensureOnlineFlushListener()
 
+function generateSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `sess_${crypto.randomUUID()}`
+  }
+  return `sess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function getSessionId(): string {
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const existing = sessionStorage.getItem(SESSION_ID_STORAGE_KEY)
+      if (existing) {
+        memorySessionId = existing
+        return existing
+      }
+      const nextId = memorySessionId || generateSessionId()
+      sessionStorage.setItem(SESSION_ID_STORAGE_KEY, nextId)
+      memorySessionId = nextId
+      return nextId
+    } catch {
+      // Fallback sang memorySessionId nếu sessionStorage bị khóa
+    }
+  }
+  if (!memorySessionId) {
+    memorySessionId = generateSessionId()
+  }
+  return memorySessionId
+}
+
+export function resetTrackerState(): void {
+  recentEventTimestamps.clear()
+  clearEventQueue()
+  memorySessionId = null
+  isFlushing = false
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.removeItem(SESSION_ID_STORAGE_KEY)
+    } catch {
+      // Im lặng bỏ qua nếu sessionStorage bị khóa
+    }
+  }
+}
+
+function pruneRecentEventTimestamps(now: number): void {
+  if (recentEventTimestamps.size <= MAX_DEBOUNCE_CACHE_SIZE) return
+
+  for (const [entryKey, ts] of recentEventTimestamps.entries()) {
+    if (now - ts > DEBOUNCE_ENTRY_TTL_MS) {
+      recentEventTimestamps.delete(entryKey)
+    }
+  }
+
+  while (recentEventTimestamps.size > MAX_DEBOUNCE_CACHE_SIZE) {
+    const oldestKey = recentEventTimestamps.keys().next().value
+    if (oldestKey === undefined) break
+    recentEventTimestamps.delete(oldestKey)
+  }
+}
+
+function buildEventBody(payload: TrackingEventPayload): QueuedTrackingEvent {
+  const metadata: Record<string, unknown> = {
+    ...(payload.metadata ?? {}),
+    session_id: getSessionId(),
+  }
+
+  if (typeof window !== 'undefined' && window.location?.pathname) {
+    metadata.page_path = window.location.pathname
+  }
+
+  return {
+    ...payload,
+    metadata,
+    occurred_at: new Date().toISOString(),
+  }
+}
+
 function getDebounceKey(payload: TrackingEventPayload): string {
   return [
     payload.event_type,
@@ -135,11 +215,9 @@ export async function trackEvent(
     return
   }
   recentEventTimestamps.set(key, now)
+  pruneRecentEventTimestamps(now)
 
-  const eventBody: QueuedTrackingEvent = {
-    ...payload,
-    occurred_at: new Date().toISOString(),
-  }
+  const eventBody = buildEventBody(payload)
 
   try {
     await api.post('/events/track', eventBody)
@@ -155,10 +233,7 @@ export async function trackEvent(
 export function sendEventBeacon(payload: TrackingEventPayload): boolean {
   if (!payload.course_id) return false
 
-  const eventBody: QueuedTrackingEvent = {
-    ...payload,
-    occurred_at: new Date().toISOString(),
-  }
+  const eventBody = buildEventBody(payload)
 
   if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
     try {
