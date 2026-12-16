@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   AlertTriangle,
   Check,
+  Copy,
   GripVertical,
   HelpCircle,
   Plus,
@@ -151,6 +152,80 @@ export function validateQuizBeforeSave(
   }
 }
 
+export function duplicateQuizQuestion<T extends QuizQuestionLike>(
+  question: T,
+  idPrefix = 'q-copy'
+): Omit<T, 'id' | 'answers'> & { id: string; answers: QuizAnswerLike[] } {
+  const answers = Array.isArray(question.answers)
+    ? question.answers.map((ans) => ({
+        answer_text: ans.answer_text,
+        is_correct: Boolean(ans.is_correct),
+      }))
+    : []
+
+  const uniqueId = `${idPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+  const baseText = (question.question_text ?? '').trim()
+
+  return {
+    ...question,
+    id: uniqueId,
+    question_text: baseText ? `${baseText} (Bản sao)` : 'Câu hỏi (Bản sao)',
+    answers,
+  }
+}
+
+export function formatQuizStructureSummary(
+  quizTitle: string,
+  questions: QuizQuestionLike[],
+  format: 'text' | 'json' = 'text'
+): string {
+  const safeTitle = quizTitle?.trim() || 'Bài trắc nghiệm SmartEdu'
+  const list = Array.isArray(questions) ? questions : []
+  const summary = summarizeQuizQuestions(list)
+
+  if (format === 'json') {
+    return JSON.stringify(
+      {
+        title: safeTitle,
+        summary,
+        questions: list.map((q, index) => ({
+          order: index + 1,
+          type: q.type,
+          points: q.points ?? 1,
+          question_text: q.question_text,
+          answers: (q.answers ?? []).map((a) => ({
+            answer_text: a.answer_text,
+            is_correct: Boolean(a.is_correct),
+          })),
+        })),
+      },
+      null,
+      2
+    )
+  }
+
+  const lines: string[] = [
+    `Đề trắc nghiệm: ${safeTitle}`,
+    `Tổng số câu: ${summary.totalQuestions} | Tổng điểm: ${summary.totalPoints}`,
+    '',
+  ]
+
+  if (list.length === 0) {
+    lines.push('Chưa có câu hỏi nào.')
+    return lines.join('\n')
+  }
+
+  list.forEach((q, idx) => {
+    lines.push(`${idx + 1}. [${q.type} · ${q.points ?? 1} điểm] ${q.question_text}`)
+    const ansList = Array.isArray(q.answers) ? q.answers : []
+    ansList.forEach((a) => {
+      lines.push(`   ${a.is_correct ? '[x]' : '[ ]'} ${a.answer_text}`)
+    })
+  })
+
+  return lines.join('\n')
+}
+
 const QUESTION_TYPES = [
   { value: 'SINGLE_CHOICE', label: 'Một đáp án đúng (Single Choice)' },
   { value: 'MULTIPLE_CHOICE', label: 'Nhiều đáp án đúng (Multiple Choice)' },
@@ -185,6 +260,8 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
   const [isActive, setIsActive] = useState(true)
   const [quizFormErrors, setQuizFormErrors] = useState<string[]>([])
   const [questionFormErrors, setQuestionFormErrors] = useState<string[]>([])
+  const [copiedSummary, setCopiedSummary] = useState(false)
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null)
 
   const [newQuestionText, setNewQuestionText] = useState('')
   const [newQuestionType, setNewQuestionType] = useState<'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'FILL_BLANK'>('SINGLE_CHOICE')
@@ -314,6 +391,39 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
       ...a,
       is_correct: newQuestionType === 'MULTIPLE_CHOICE' ? a.is_correct : i === index,
     })))
+  }
+
+  const handleDuplicateQuestion = async (question: QuizQuestionLike) => {
+    const cloned = duplicateQuizQuestion(question)
+    setDuplicatingId(question.id ?? null)
+    try {
+      await addQuestion({
+        question_text: cloned.question_text,
+        type: cloned.type,
+        points: cloned.points ?? 1,
+        explanation: cloned.explanation || undefined,
+        answers: cloned.answers.map((a) => ({
+          answer_text: a.answer_text,
+          is_correct: a.is_correct,
+        })),
+      })
+    } finally {
+      setDuplicatingId(null)
+    }
+  }
+
+  const handleCopyStructure = async () => {
+    const titleToExport = quizTitle.trim() || quiz?.title || 'Bài trắc nghiệm'
+    const text = formatQuizStructureSummary(titleToExport, questions, 'text')
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      }
+      setCopiedSummary(true)
+      window.setTimeout(() => setCopiedSummary(false), 2000)
+    } catch {
+      setCopiedSummary(false)
+    }
   }
 
   if (!isOpen) return null
@@ -458,9 +568,17 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
                 </div>
               </Card>
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-medium">Danh sách câu hỏi ({questions.length})</h3>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={() => void handleCopyStructure()}
+                    size="sm"
+                    variant="outline"
+                    icon={copiedSummary ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+                  >
+                    {copiedSummary ? 'Đã sao chép' : 'Sao chép cấu trúc đề'}
+                  </Button>
                   <Button onClick={() => setShowAiModal(true)} size="sm" variant="outline" icon={<Sparkles className="h-4 w-4 text-primary" />}>
                     Tạo tự động bằng AI
                   </Button>
@@ -495,12 +613,25 @@ export function QuizBuilder({ lessonId, isOpen, onClose }: QuizBuilderProps) {
                           </div>
                         )}
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={<Trash2 className="h-4 w-4" />}
-                        onClick={() => deleteQuestion(q.id)}
-                      />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={duplicatingId === q.id}
+                          icon={<Copy className="h-3.5 w-3.5" />}
+                          onClick={() => void handleDuplicateQuestion(q)}
+                          title="Nhân bản câu hỏi"
+                        >
+                          Nhân bản
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Trash2 className="h-4 w-4" />}
+                          onClick={() => deleteQuestion(q.id)}
+                          aria-label="Xóa câu hỏi"
+                        />
+                      </div>
                     </div>
                   </Card>
                 ))}
