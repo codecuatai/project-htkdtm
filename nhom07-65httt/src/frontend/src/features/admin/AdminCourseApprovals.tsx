@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   Clock,
   RefreshCw,
+  Search,
   ShieldCheck,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react'
 import api from '../../services/api'
@@ -39,6 +41,7 @@ export function AdminCourseApprovals() {
   const toasts = useAppStore((s) => s.toasts)
   const [items, setItems] = useState<ApprovalCourseItem[]>([])
   const [filter, setFilter] = useState<'all' | ApprovalStatus>('pending_review')
+  const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [processingId, setProcessingId] = useState<string | null>(null)
 
@@ -73,9 +76,16 @@ export function AdminCourseApprovals() {
   }, [loadApprovals])
 
   const filteredItems = useMemo(() => {
-    if (filter === 'all') return items
-    return items.filter((item) => item.status === filter)
-  }, [items, filter])
+    const query = searchQuery.trim().toLowerCase()
+    return items.filter((item) => {
+      if (filter !== 'all' && item.status !== filter) return false
+      if (!query) return true
+      return (
+        item.title.toLowerCase().includes(query) ||
+        item.lecturer_name.toLowerCase().includes(query)
+      )
+    })
+  }, [items, filter, searchQuery])
 
   const counts = useMemo(
     () => ({
@@ -164,32 +174,119 @@ export function AdminCourseApprovals() {
         </Button>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap gap-2">
+      {/* Quick Status Stats Bar */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
-          { id: 'draft', label: 'Chưa gửi duyệt', count: counts.draft },
-          { id: 'pending_review', label: 'Chờ duyệt', count: counts.pending_review },
-          { id: 'published', label: 'Đã duyệt mở bán', count: counts.published },
-          { id: 'rejected', label: 'Đã từ chối', count: counts.rejected },
-          { id: 'all', label: 'Tất cả', count: counts.all },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id as 'all' | ApprovalStatus)}
-            className={cn(
-              'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all',
-              filter === tab.id
-                ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                : 'border-border bg-surface-elevated text-muted-foreground hover:text-foreground'
+          {
+            status: 'pending_review' as const,
+            label: 'Chờ duyệt',
+            count: counts.pending_review,
+            icon: Clock,
+            iconBoxClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+            countClass: 'text-amber-600 dark:text-amber-400',
+            activeRing: 'border-amber-500/50 ring-1 ring-amber-500/30 bg-amber-500/5',
+          },
+          {
+            status: 'published' as const,
+            label: 'Đã duyệt',
+            count: counts.published,
+            icon: CheckCircle2,
+            iconBoxClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+            countClass: 'text-emerald-600 dark:text-emerald-400',
+            activeRing: 'border-emerald-500/50 ring-1 ring-emerald-500/30 bg-emerald-500/5',
+          },
+          {
+            status: 'rejected' as const,
+            label: 'Đã từ chối',
+            count: counts.rejected,
+            icon: XCircle,
+            iconBoxClass: 'bg-destructive/15 text-destructive',
+            countClass: 'text-destructive',
+            activeRing: 'border-destructive/50 ring-1 ring-destructive/30 bg-destructive/5',
+          },
+        ].map((stat) => {
+          const Icon = stat.icon
+          const isActive = filter === stat.status
+          return (
+            <Card
+              key={stat.status}
+              padding="md"
+              interactive
+              onClick={() => setFilter(stat.status)}
+              className={cn(
+                'flex items-center justify-between gap-3',
+                isActive && stat.activeRing
+              )}
+            >
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">{stat.label}</p>
+                <p className={cn('mt-1 text-2xl font-bold tabular-nums', stat.countClass)}>
+                  {stat.count}
+                </p>
+              </div>
+              <div className={cn('flex h-10 w-10 items-center justify-center rounded-xl', stat.iconBoxClass)}>
+                <Icon className="h-5 w-5" />
+              </div>
+            </Card>
+          )
+        })}
+      </div>
+
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'draft', label: 'Chưa gửi duyệt', count: counts.draft },
+            { id: 'pending_review', label: 'Chờ duyệt', count: counts.pending_review },
+            { id: 'published', label: 'Đã duyệt mở bán', count: counts.published },
+            { id: 'rejected', label: 'Đã từ chối', count: counts.rejected },
+            { id: 'all', label: 'Tất cả', count: counts.all },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id as 'all' | ApprovalStatus)}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all',
+                filter === tab.id
+                  ? 'border-primary bg-primary text-primary-foreground shadow-xs'
+                  : 'border-border bg-surface-elevated text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <span>{tab.label}</span>
+              <span className="rounded-full bg-background/20 px-1.5 py-0.5 text-[11px] tabular-nums">
+                {tab.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-3 w-full lg:w-auto">
+          <div className="relative flex-1 lg:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên khóa học hoặc giảng viên..."
+              aria-label="Tìm kiếm khóa học hoặc giảng viên"
+              className="h-9 w-full rounded-xl border border-border bg-surface-elevated pl-9 pr-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             )}
-          >
-            <span>{tab.label}</span>
-            <span className="rounded-full bg-background/20 px-1.5 py-0.5 text-[11px] tabular-nums">
-              {tab.count}
-            </span>
-          </button>
-        ))}
+          </div>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            Hiển thị <strong className="text-foreground">{filteredItems.length}</strong> khóa học
+          </span>
+        </div>
       </div>
 
       {/* Course Approval List */}
