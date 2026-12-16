@@ -8,6 +8,10 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'analytics_ro')
 ALTER ROLE analytics_ro
     LOGIN PASSWORD :'analytics_ro_password'
     CONNECTION LIMIT 5;
+-- Existing analytics_ro roles may have been created before the read-only
+-- setup enforced NOINHERIT. Tighten the existing role without touching
+-- provider-managed SUPERUSER/CREATEDB/CREATEROLE attributes.
+ALTER ROLE analytics_ro NOINHERIT;
 ALTER ROLE analytics_ro SET default_transaction_read_only = on;
 ALTER ROLE analytics_ro SET search_path = analytics;
 
