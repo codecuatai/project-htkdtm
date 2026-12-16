@@ -1,6 +1,9 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { Card } from '../../components/ui/Card'
 import { Input } from '../../components/ui/Input'
 import { Modal } from '../../components/ui/Modal'
 import { Textarea } from '../../components/ui/Textarea'
@@ -51,6 +54,50 @@ export function saveCourseSmartEduMeta(courseId: string, meta: SmartEduCourseMet
   localStorage.setItem(`smartedu_course_meta_${courseId}`, JSON.stringify(meta))
 }
 
+export interface CourseReadinessInput {
+  title?: string | null
+  description?: string | null
+  output_skills?: string[] | null
+  prerequisites?: string | null
+  estimated_hours?: number | string | null
+  level?: string | null
+}
+
+export interface CourseReadinessResult {
+  score: number
+  missingItems: string[]
+}
+
+export function evaluateCourseReadiness(data: CourseReadinessInput): CourseReadinessResult {
+  const checks: Array<{ ok: boolean; label: string }> = [
+    {
+      ok: Boolean(data.title?.trim()) && Boolean(data.description?.trim()),
+      label: 'Tiêu đề và mô tả khóa học đầy đủ',
+    },
+    {
+      ok: Array.isArray(data.output_skills) && data.output_skills.length > 0,
+      label: 'Ít nhất 1 kỹ năng đầu ra (output_skills)',
+    },
+    {
+      ok: Boolean(data.prerequisites?.trim()),
+      label: 'Điều kiện tiên quyết (prerequisites)',
+    },
+    {
+      ok: Number.isFinite(Number(data.estimated_hours)) && Number(data.estimated_hours) > 0,
+      label: 'Thời lượng ước tính hợp lệ (> 0 giờ)',
+    },
+    {
+      ok: Boolean(data.level?.trim()),
+      label: 'Cấp độ khóa học (level)',
+    },
+  ]
+
+  const passed = checks.filter((c) => c.ok).length
+  const missingItems = checks.filter((c) => !c.ok).map((c) => c.label)
+  const score = Math.round((passed / checks.length) * 100)
+  return { score, missingItems }
+}
+
 interface EditCourseDetailsModalProps {
   course: Course
   open: boolean
@@ -96,6 +143,19 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
       setList([...list, skill])
     }
   }
+
+  const readiness = useMemo(
+    () =>
+      evaluateCourseReadiness({
+        title,
+        description,
+        output_skills: outputSkills,
+        prerequisites: requirements,
+        estimated_hours: estimatedHours,
+        level,
+      }),
+    [title, description, outputSkills, requirements, estimatedHours, level]
+  )
 
   const save = async () => {
     if (!title.trim()) {
@@ -179,6 +239,72 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
       }
     >
       <div className="grid gap-5 max-h-[70vh] overflow-y-auto pr-1">
+        {/* Readiness Score & Metadata Checklist */}
+        <Card padding="md" className="space-y-3 bg-muted/30">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">
+                Mức độ sẵn sàng gửi duyệt
+              </span>
+              <Badge
+                variant={
+                  readiness.score === 100
+                    ? 'success'
+                    : readiness.score >= 60
+                      ? 'warning'
+                      : 'error'
+                }
+                label={`${readiness.score}%`}
+              />
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {readiness.score === 100
+                ? 'Sẵn sàng gửi Admin duyệt'
+                : `Còn thiếu ${readiness.missingItems.length} mục`}
+            </span>
+          </div>
+
+          <div
+            role="progressbar"
+            aria-valuenow={readiness.score}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Mức độ sẵn sàng gửi duyệt"
+            className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className={cn(
+                'h-full transition-all duration-300',
+                readiness.score === 100
+                  ? 'bg-emerald-500'
+                  : readiness.score >= 60
+                    ? 'bg-amber-500'
+                    : 'bg-destructive'
+              )}
+              style={{ width: `${readiness.score}%` }}
+            />
+          </div>
+
+          {readiness.missingItems.length === 0 ? (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Hồ sơ metadata đã đầy đủ 100% theo chuẩn SmartEdu.
+            </p>
+          ) : (
+            <ul className="grid gap-1 sm:grid-cols-2">
+              {readiness.missingItems.map((item) => (
+                <li
+                  key={item}
+                  className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="text-sm font-medium text-foreground">Tên khóa học *</label>
