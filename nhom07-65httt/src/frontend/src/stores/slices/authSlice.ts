@@ -137,7 +137,7 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
       },
       restoreSession: async () => {
         if (typeof window !== 'undefined') {
-          const publicPaths = ['/login', '/register', '/welcome', '/forgot-password', '/reset-password']
+          const publicPaths = ['/login', '/register', '/welcome', '/forgot-password', '/reset-password', '/payment/mobile-confirm']
           const isPublic = publicPaths.some((p) => window.location.pathname === p || window.location.pathname.startsWith(`${p}/`))
           const hasSessionHint = (() => {
             try {

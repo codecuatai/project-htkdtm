@@ -1,12 +1,14 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
+import { CheckCircle2, XCircle, RefreshCw } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { paymentsApi } from '../services/api'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { Spinner } from '../components/ui/Spinner'
+import { useAppStore } from '../stores/appStore'
 import { formatCurrency } from '../utils/formatCurrency'
 
 export function MockPaymentGateway() {
@@ -23,6 +25,14 @@ export function MockPaymentGateway() {
   const [timeLeft, setTimeLeft] = useState(900) // 15 minutes
   const [copied, setCopied] = useState(false)
   const [activeTab, setActiveTab] = useState<'qr' | 'atm'>('qr')
+  const [paymentResult, setPaymentResult] = useState<'waiting' | 'success' | 'failed'>('waiting')
+  const [checkingNow, setCheckingNow] = useState(false)
+  const hasRedirectedRef = useRef(false)
+
+  const isLoadingUser = useAppStore((s) => s.auth.isLoadingUser)
+  const isAuthenticated = useAppStore((s) => s.auth.isAuthenticated)
+  const addToast = useAppStore((s) => s.toasts.add)
+  const isExpired = timeLeft <= 0
 
   const isMoMo = method === 'momo'
   const brandName = isMoMo ? 'MoMo' : 'VNPAY-QR'
@@ -82,29 +92,89 @@ export function MockPaymentGateway() {
     [router, transactionId],
   )
 
-  // Poll payment status every 2s so phone QR confirmation auto-redirects desktop
+  const handleStatusResolution = useCallback(
+    (statusValue: string) => {
+      if (hasRedirectedRef.current) return
+      if (statusValue === 'paid' || statusValue === 'completed') {
+        hasRedirectedRef.current = true
+        setPaymentResult('success')
+        addToast({
+          type: 'success',
+          title: 'Thanh toán thành công',
+          message: 'Đã xác nhận thanh toán. Đang chuyển bạn vào khóa học...',
+        })
+        redirectToReturn('success')
+      } else if (statusValue === 'failed' || statusValue === 'cancelled') {
+        hasRedirectedRef.current = true
+        setPaymentResult('failed')
+        addToast({
+          type: 'error',
+          title: 'Giao dịch chưa hoàn tất',
+          message: 'Giao dịch đã bị hủy hoặc không thành công.',
+        })
+        redirectToReturn('fail')
+      }
+    },
+    [addToast, redirectToReturn],
+  )
+
+  const checkPaymentStatus = useCallback(async () => {
+    if (!transactionId || hasRedirectedRef.current) return
+    if (isAuthenticated) {
+      const res = await paymentsApi.getStatus(transactionId)
+      handleStatusResolution(res.data.status)
+    } else if (mockToken) {
+      const res = await paymentsApi.getMockInfo(transactionId, mockToken)
+      handleStatusResolution(res.data.status)
+    }
+  }, [transactionId, isAuthenticated, mockToken, handleStatusResolution])
+
+  // Poll payment status immediately and every 1.5s once auth hydration completes
   useEffect(() => {
-    if (!transactionId || timeLeft <= 0) return
+    if (!transactionId || isExpired || isLoadingUser || paymentResult !== 'waiting') return
+    if (!isAuthenticated && !mockToken) return
     let active = true
     const poll = async () => {
+      if (!active || hasRedirectedRef.current) return
       try {
-        const res = await paymentsApi.getStatus(transactionId)
-        if (!active) return
-        if (res.data.status === 'paid' || res.data.status === 'completed') {
-          redirectToReturn('success')
-        } else if (res.data.status === 'failed' || res.data.status === 'cancelled') {
-          redirectToReturn('fail')
-        }
+        await checkPaymentStatus()
       } catch {
         // Ignore transient network errors while polling
       }
     }
-    const interval = setInterval(poll, 2000)
+    void poll()
+    const interval = setInterval(() => {
+      void poll()
+    }, 1500)
+    const handleFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void poll()
+      }
+    }
+    window.addEventListener('focus', handleFocus)
+    document.addEventListener('visibilitychange', handleFocus)
     return () => {
       active = false
       clearInterval(interval)
+      window.removeEventListener('focus', handleFocus)
+      document.removeEventListener('visibilitychange', handleFocus)
     }
-  }, [transactionId, timeLeft, redirectToReturn])
+  }, [transactionId, isExpired, isLoadingUser, isAuthenticated, mockToken, paymentResult, checkPaymentStatus])
+
+  const handleManualCheck = async () => {
+    setCheckingNow(true)
+    try {
+      await checkPaymentStatus()
+    } catch {
+      addToast({
+        type: 'error',
+        title: 'Không thể kiểm tra',
+        message: 'Chưa thể kết nối máy chủ để kiểm tra giao dịch.',
+      })
+    } finally {
+      setCheckingNow(false)
+    }
+  }
 
   useEffect(() => {
     if (timeLeft <= 0) return
@@ -187,7 +257,30 @@ export function MockPaymentGateway() {
             </button>
           </div>
 
-          {activeTab === 'qr' ? (
+          {paymentResult === 'success' ? (
+            <div className="py-8 text-center space-y-3">
+              <CheckCircle2 className="h-14 w-14 text-emerald-500 mx-auto animate-bounce" />
+              <h2 className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+                Thanh toán thành công!
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Hệ thống đã ghi nhận giao dịch {formatCurrency(amount)}. Đang chuyển sang trang xác nhận...
+              </p>
+              <Button onClick={() => redirectToReturn('success')} className="mt-2">
+                Vào trang xác nhận ngay
+              </Button>
+            </div>
+          ) : paymentResult === 'failed' ? (
+            <div className="py-8 text-center space-y-3">
+              <XCircle className="h-14 w-14 text-rose-500 mx-auto" />
+              <h2 className="text-xl font-bold text-rose-600 dark:text-rose-400">
+                Giao dịch đã hủy
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Đang chuyển về trang kết quả thanh toán...
+              </p>
+            </div>
+          ) : activeTab === 'qr' ? (
             <div className="text-center space-y-4 py-2">
               {/* Real Scannable QR Frame */}
               <div className="relative inline-block p-4 bg-white border-2 border-dashed border-slate-300 rounded-2xl shadow-inner">
@@ -211,20 +304,31 @@ export function MockPaymentGateway() {
                   {isMoMo ? 'MoMo' : 'VNPAY'}
                 </div>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <p className="text-xs text-muted-foreground max-w-xs mx-auto">
                   Dùng camera điện thoại (cùng Wi-Fi) quét mã QR để mở trang xác nhận {brandName}. Máy tính sẽ tự động chuyển trang sau khi bạn xác nhận.
                 </p>
-                {mobileConfirmUrl && (
-                  <a
-                    href={mobileConfirmUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-block text-[11px] font-medium text-primary hover:underline"
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {mobileConfirmUrl && (
+                    <a
+                      href={mobileConfirmUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-[11px] font-medium text-primary hover:underline"
+                    >
+                      Mở trang xác nhận QR trong tab mới ↗
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleManualCheck()}
+                    disabled={checkingNow}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-primary disabled:opacity-50"
                   >
-                    Mở trang xác nhận QR trong tab mới ↗
-                  </a>
-                )}
+                    <RefreshCw className={`h-3 w-3 ${checkingNow ? 'animate-spin' : ''}`} />
+                    {checkingNow ? 'Đang kiểm tra...' : 'Kiểm tra trạng thái'}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
