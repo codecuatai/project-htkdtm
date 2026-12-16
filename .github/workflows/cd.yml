@@ -203,9 +203,13 @@ jobs:
       - name: Configure persistent Superset metadata and secure embedding
         run: |
           set -euo pipefail
-          DATABASE_URL="$(heroku config:get DATABASE_URL --app "$HEROKU_APP_API")"
           SUPERSET_URL="$(heroku apps:info --json --app "$HEROKU_APP_SUPERSET" | python3 -c 'import json, sys; print(json.load(sys.stdin)["web_url"].rstrip("/"))')"
-          SUPERSET_ANALYTICS_DATABASE_URI="$(python3 - "$DATABASE_URL" "$ANALYTICS_RO_PASSWORD" <<'PY'
+          echo "::add-mask::$SUPERSET_SECRET_KEY"
+          echo "::add-mask::$SUPERSET_ADMIN_PASSWORD"
+          heroku stack:set container --app "$HEROKU_APP_SUPERSET"
+          if [ "${SUPERSET_ROLES_PROVISIONED:-false}" = "true" ] && [ -n "${SUPERSET_METADATA_PASSWORD:-}" ]; then
+            DATABASE_URL="$(heroku config:get DATABASE_URL --app "$HEROKU_APP_API")"
+            SUPERSET_ANALYTICS_DATABASE_URI="$(python3 - "$DATABASE_URL" "$ANALYTICS_RO_PASSWORD" <<'PY'
           import sys
           from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
@@ -217,8 +221,8 @@ jobs:
           authority = "analytics_ro:" + password + "@" + host
           print(urlunsplit(("postgresql+psycopg2", authority, database.path, urlencode(query), "")))
           PY
-          )"
-          SUPERSET_METADATA_DATABASE_URI="$(python3 - "$DATABASE_URL" "$SUPERSET_METADATA_PASSWORD" <<'PY'
+            )"
+            SUPERSET_METADATA_DATABASE_URI="$(python3 - "$DATABASE_URL" "$SUPERSET_METADATA_PASSWORD" <<'PY'
           import sys
           from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
@@ -230,15 +234,11 @@ jobs:
           authority = "superset_meta:" + password + "@" + host
           print(urlunsplit(("postgresql+psycopg2", authority, database.path, urlencode(query), "")))
           PY
-          )"
-          echo "::add-mask::$DATABASE_URL"
-          echo "::add-mask::$SUPERSET_ANALYTICS_DATABASE_URI"
-          echo "::add-mask::$SUPERSET_METADATA_DATABASE_URI"
-          echo "::add-mask::$SUPERSET_METADATA_PASSWORD"
-          echo "::add-mask::$SUPERSET_SECRET_KEY"
-          echo "::add-mask::$SUPERSET_ADMIN_PASSWORD"
-          heroku stack:set container --app "$HEROKU_APP_SUPERSET"
-          if [ "${SUPERSET_ROLES_PROVISIONED:-false}" = "true" ]; then
+            )"
+            echo "::add-mask::$DATABASE_URL"
+            echo "::add-mask::$SUPERSET_ANALYTICS_DATABASE_URI"
+            echo "::add-mask::$SUPERSET_METADATA_DATABASE_URI"
+            echo "::add-mask::$SUPERSET_METADATA_PASSWORD"
             heroku config:set --app "$HEROKU_APP_SUPERSET" \
               "SUPERSET_SECRET_KEY=$SUPERSET_SECRET_KEY" \
               "SUPERSET_ADMIN_USER=$SUPERSET_ADMIN_USER" \
