@@ -49,3 +49,13 @@ def read_jsonl(path: Path):
                 yield json.loads(line)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"JSONL không hợp lệ tại {path}:{line_number}: {exc}") from exc
+
+
+def display_path(path) -> str:
+    """Path relative to the working directory (POSIX style) for reports and manifests,
+    so committed artifacts do not embed a developer's absolute local path."""
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return Path(os.path.relpath(resolved, Path.cwd().resolve())).as_posix() if resolved.drive == Path.cwd().resolve().drive else resolved.as_posix()
