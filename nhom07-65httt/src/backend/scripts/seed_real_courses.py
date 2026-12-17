@@ -33,6 +33,7 @@ from app.models.course import Course  # noqa: E402
 from app.models.course_content import Answer, Assignment, Lesson, Question, Quiz, Section  # noqa: E402
 from app.models.enrollment import Enrollment  # noqa: E402
 from app.models.user import User  # noqa: E402
+from scripts.seed_real_courses_extra import EXTRA_REAL_COURSES  # noqa: E402
 
 
 def yt_embed(video_id: str) -> str:
@@ -1503,6 +1504,7 @@ SYSTEM_PROMPT = (
 
 
 async def seed_real_courses(replace_stubs: bool = False) -> None:
+    all_courses = [*REAL_COURSES, *EXTRA_REAL_COURSES]
     now = datetime.utcnow()
     async with async_session_factory() as db:
         # 1. Resolve lecturer (prefer e2e_lecturer@test.com, fallback to any lecturer/admin)
@@ -1528,7 +1530,7 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
         # 3. Optionally clean out empty/stub INTERNAL courses (0 videos AND 0 quizzes)
         removed_count = 0
         if replace_stubs:
-            real_titles = {spec["title"] for spec in REAL_COURSES}
+            real_titles = {spec["title"] for spec in all_courses}
             existing_courses = (
                 await db.execute(select(Course).where(Course.offer_type == "INTERNAL"))
             ).scalars().all()
@@ -1559,10 +1561,10 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
                     removed_count += 1
             await db.flush()
 
-        # 4. Upsert all 10 complete real courses
+        # 4. Upsert all 20 complete real courses
         created_or_updated = 0
         first_course_id: uuid.UUID | None = None
-        for idx, spec in enumerate(REAL_COURSES):
+        for idx, spec in enumerate(all_courses):
             cat = cat_by_name.get(spec["category_name"].strip().lower()) or fallback_cat
             existing = (
                 await db.execute(select(Course).where(Course.title == spec["title"]))
