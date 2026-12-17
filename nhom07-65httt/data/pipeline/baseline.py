@@ -4,6 +4,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from .storage import display_path
+
 
 def analyze_csv(path: Path) -> dict:
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -18,7 +20,7 @@ def analyze_csv(path: Path) -> dict:
     duplicate_title_rows = sum(count - 1 for count in title_counts.values() if count > 1)
     invalid_shapes = sum(len(row) != len(fields) or None in row for row in rows)
     return {
-        "path": str(path), "rows": len(rows), "fields": fields, "null_counts": null_counts,
+        "path": display_path(path), "rows": len(rows), "fields": fields, "null_counts": null_counts,
         "duplicate_urls": duplicate_urls, "duplicate_ids": duplicate_ids,
         "duplicate_title_groups": duplicate_title_groups, "duplicate_title_rows": duplicate_title_rows,
         "invalid_shapes": invalid_shapes,

@@ -115,18 +115,64 @@ def _page_stats(soup):
     return (match.group(1), match.group(2), match.group(3)) if match else ("", "", "")
 
 
+def _list_text(value) -> list[str]:
+    """Flatten JSON-LD text, DefinedTerm or list values into unique strings."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, list):
+        items = []
+        for item in value:
+            items.extend(_list_text(item))
+        return list(dict.fromkeys(items))
+    if isinstance(value, dict):
+        text = _text(value)
+        return [text] if text else []
+    text = clean_text(value)
+    return [text] if text else []
+
+
+def _keywords(value) -> list[str]:
+    if isinstance(value, str):
+        return [item for item in (clean_text(part) for part in re.split(r"[,;|]", value)) if item]
+    return _list_text(value)
+
+
+def _all(soup, selectors) -> list[str]:
+    for selector in selectors:
+        values = [clean_text(node.get_text(" ", strip=True)) for node in soup.select(selector)]
+        values = [value for value in values if value]
+        if values:
+            return list(dict.fromkeys(values))
+    return []
+
+
+def _json_list(values: list[str]) -> str:
+    return json.dumps(values, ensure_ascii=False) if values else ""
+
+
+def _workload(data):
+    instances = data.get("hasCourseInstance") or []
+    instances = instances if isinstance(instances, list) else [instances]
+    for instance in instances:
+        if isinstance(instance, dict) and instance.get("courseWorkload"):
+            return _text(instance["courseWorkload"])
+    return ""
+
+
 def parse_course(html: str, course_url: str) -> Course:
+    """Extract course metadata. JSON-LD (schema.org Course/Product) is preferred,
+    then Udemy meta tags, then visible page text."""
     soup = BeautifulSoup(html or "", "html.parser")
     nodes = list(_json_nodes(soup))
     course = _ld_by_type(nodes, "Course")
     product = _ld_by_type(nodes, "Product")
     data = course or product
-    aggregate = data.get("aggregateRating") or {}
+    aggregate = data.get("aggregateRating") or product.get("aggregateRating") or {}
     if not isinstance(aggregate, dict):
         aggregate = {}
     offers = data.get("offers") or product.get("offers") or {}
     price, currency = _price(offers)
-    instructors = data.get("instructor") or data.get("creator") or []
+    instructors = data.get("instructor") or data.get("creator") or data.get("author") or []
     if not isinstance(instructors, list):
         instructors = [instructors]
     instructor_names = [_text(item) for item in instructors]
@@ -141,6 +187,18 @@ def parse_course(html: str, course_url: str) -> Course:
     breadcrumbs = [_text(node.get_text(" ", strip=True)) for node in soup.select('nav[aria-label*="breadcrumb"] a, ol[aria-label*="breadcrumb"] a')]
     price = price or _first(soup, ['[data-purpose="course-price-text"]'])
     rating_count = _text(aggregate.get("ratingCount") or aggregate.get("reviewCount")) or _first(soup, ['[data-purpose="rating-count"]', '[data-purpose="rating"] + span'])
+    audience = data.get("audience") or {}
+    audience_values = _list_text(audience.get("audienceType") if isinstance(audience, dict) else audience)
+
+    description = (
+        _text(data.get("description"))
+        or _first(soup, ['[data-purpose="course-description"]', '[data-purpose="safely-set-inner-html:description:description"]'])
+        or _meta(soup, "description", "og:description")
+    )
+    objectives = _list_text(data.get("teaches")) or _all(soup, ['[data-purpose="objective"]', '[data-purpose="what-you-will-learn"] li'])
+    requirements = _list_text(data.get("coursePrerequisites")) or _all(soup, ['[data-purpose="requirements"] li', '[data-purpose="course-requirement"]'])
+    skills = _keywords(data.get("about")) or _keywords(data.get("keywords")) or _keywords(_meta(soup, "keywords"))
+    provider = _text(data.get("provider"))
 
     return Course(
         course_id=course_id,
@@ -157,17 +215,20 @@ def parse_course(html: str, course_url: str) -> Course:
         currency=currency,
         original_price=_meta(soup, "udemy:course:original-price"),
         discount=_meta(soup, "udemy:course:discount"),
-        level=_meta(soup, "udemy:course:level") or _first(soup, ['[data-purpose="course-level"]']),
-        language=_meta(soup, "udemy:course:language") or _first(soup, ['[data-purpose="language"]']),
+        level=_text(data.get("educationalLevel")) or _meta(soup, "udemy:course:level") or _first(soup, ['[data-purpose="course-level"]']),
+        language=_text(data.get("inLanguage")) or _meta(soup, "udemy:course:language") or _first(soup, ['[data-purpose="language"]', '[data-purpose="lead-course-locale"]']),
         captions=_meta(soup, "udemy:course:captions") or _first(soup, ['[data-purpose="captions"]']),
         last_updated=_text(data.get("dateModified")) or _meta(soup, "udemy:course:last-updated") or _first(soup, ['[data-purpose="last-update-date"]']),
-        duration=_text(data.get("timeRequired")) or _meta(soup, "udemy:course:duration") or duration or _first(soup, ['[data-purpose="curriculum-stats"]']),
+        duration=_text(data.get("timeRequired")) or _workload(data) or _meta(soup, "udemy:course:duration") or duration or _first(soup, ['[data-purpose="curriculum-stats"]']),
         lecture_count=_meta(soup, "udemy:course:lecture-count") or lecture_count,
         section_count=_meta(soup, "udemy:course:section-count") or section_count,
-        certificate=_meta(soup, "udemy:course:certificate"),
+        certificate=_text(data.get("educationalCredentialAwarded")) or _meta(soup, "udemy:course:certificate"),
         image_url=_text(image),
-        requirements=_meta(soup, "udemy:course:requirements"),
-        learning_objectives=_meta(soup, "udemy:course:objectives"),
-        target_audience=_meta(soup, "udemy:course:audience"),
+        requirements=_json_list(requirements) or _meta(soup, "udemy:course:requirements"),
+        learning_objectives=_json_list(objectives) or _meta(soup, "udemy:course:objectives"),
+        target_audience=_json_list(audience_values) or _meta(soup, "udemy:course:audience"),
         scraped_at=utc_now(),
+        description=description,
+        skills=_json_list(skills),
+        provider=provider,
     )
