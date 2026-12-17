@@ -23,6 +23,7 @@ export function Select({
   error,
   disabled,
   className = '',
+  style,
   ...rest
 }: SelectProps) {
   return (
@@ -33,13 +34,20 @@ export function Select({
           onChange={(e) => onChange?.(e.target.value)}
           disabled={disabled}
           className={cn(
-            'h-9 w-full appearance-none rounded-lg border border-input bg-surface-elevated px-3 pr-9 text-sm text-foreground',
+            'h-9 w-full appearance-none [-webkit-appearance:none] [-moz-appearance:none] bg-none rounded-lg border border-input bg-surface-elevated px-3 pr-9 text-sm text-foreground',
             'transition focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none',
             'disabled:opacity-50 disabled:cursor-not-allowed',
             error && 'border-destructive focus:border-destructive focus:ring-destructive/20',
             className
           )}
           {...rest}
+          style={{
+            appearance: 'none',
+            WebkitAppearance: 'none',
+            MozAppearance: 'none',
+            backgroundImage: 'none',
+            ...style,
+          }}
         >
           {placeholder && (
             <option value="" disabled>
