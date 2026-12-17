@@ -33,6 +33,7 @@ from app.models.course import Course  # noqa: E402
 from app.models.course_content import Answer, Assignment, Lesson, Question, Quiz, Section  # noqa: E402
 from app.models.enrollment import Enrollment  # noqa: E402
 from app.models.user import User  # noqa: E402
+from scripts.seed_real_courses_batch3 import BATCH3_REAL_COURSES  # noqa: E402
 from scripts.seed_real_courses_extra import EXTRA_REAL_COURSES  # noqa: E402
 
 
@@ -1504,7 +1505,7 @@ SYSTEM_PROMPT = (
 
 
 async def seed_real_courses(replace_stubs: bool = False) -> None:
-    all_courses = [*REAL_COURSES, *EXTRA_REAL_COURSES]
+    all_courses = [*REAL_COURSES, *EXTRA_REAL_COURSES, *BATCH3_REAL_COURSES]
     now = datetime.utcnow()
     async with async_session_factory() as db:
         # 1. Resolve lecturer (prefer e2e_lecturer@test.com, fallback to any lecturer/admin)
@@ -1561,7 +1562,7 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
                     removed_count += 1
             await db.flush()
 
-        # 4. Upsert all 20 complete real courses
+        # 4. Upsert all complete real courses
         created_or_updated = 0
         first_course_id: uuid.UUID | None = None
         for idx, spec in enumerate(all_courses):
@@ -1601,7 +1602,7 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
                 course = Course(
                     id=uuid.uuid4(),
                     lecturer_id=lecturer.id,
-                    created_at=now - timedelta(days=20 - idx),
+                    created_at=now - timedelta(days=max(1, len(all_courses) - idx)),
                 )
                 db.add(course)
 
