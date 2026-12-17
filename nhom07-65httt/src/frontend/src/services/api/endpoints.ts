@@ -543,6 +543,8 @@ export const adminApi = {
     api.put(`/admin/users/${userId}`, data),
   deleteUser: (userId: string) =>
     api.delete(`/admin/users/${userId}`),
+  listAuditLogs: (params?: { action?: string; target_type?: string; page?: number; page_size?: number }) =>
+    api.get('/admin/audit-logs', { params }),
   listAllCourses: (params?: { page?: number; page_size?: number; search?: string; status?: string }) =>
     api.get('/admin/courses', { params }),
   deleteCourse: (courseId: string) =>

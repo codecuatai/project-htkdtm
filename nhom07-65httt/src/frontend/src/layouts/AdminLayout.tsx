@@ -19,6 +19,7 @@ import {
   ClipboardCheck,
   Database,
   BarChart3,
+  ScrollText,
 } from 'lucide-react'
 import { useAppStore } from '../stores/appStore'
 import { Avatar } from '../components/ui/Avatar'
@@ -39,6 +40,7 @@ const adminNavItems = [
   { id: 'courses', label: 'Khóa học', icon: BookOpen, path: '/app/admin/courses' },
   { id: 'categories', label: 'Danh mục', icon: Layers, path: '/app/admin/categories' },
   { id: 'ai-keys', label: 'Khóa API & AI', icon: Bot, path: '/app/admin/ai-keys' },
+  { id: 'audit-logs', label: 'Nhật ký hệ thống', icon: ScrollText, path: '/app/admin/audit-logs' },
   { id: 'settings', label: 'Cài đặt hệ thống', icon: Settings, path: '/app/admin/settings' },
 ]
 
