@@ -80,7 +80,7 @@ class CleanerAndNormalizerTests(unittest.TestCase):
 
 
 class SkillAndQualityTests(unittest.TestCase):
-    def test_taxonomy_maps_direct_and_marks_inferred_for_review(self):
+    def test_taxonomy_maps_direct_skills_through_aliases(self):
         with workspace_tempdir() as temporary:
             taxonomy_path = temporary / "taxonomy.yaml"
             taxonomy_path.write_text("skills:\n  - name: Python\n    aliases: [py]\n    keywords: [Python]\n  - name: Data analysis\n    aliases: [analytics]\n    keywords: [data analysis]\n", encoding="utf-8")
@@ -88,8 +88,19 @@ class SkillAndQualityTests(unittest.TestCase):
         record = normalize_course(raw_record(skills="py", title="Python and data analysis"))
         mapped = map_skills(record, taxonomy)
         self.assertEqual(mapped["direct_skills"], ["Python"])
-        self.assertEqual(mapped["inferred_skills"][0]["skill"], "Data analysis")
-        self.assertTrue(mapped["inferred_skills"][0]["review_required"])
+        # The source stated its skills, so nothing is inferred from the title.
+        self.assertIsNone(mapped["inferred_skills"])
+
+    def test_skills_are_inferred_for_review_only_when_source_has_none(self):
+        with workspace_tempdir() as temporary:
+            taxonomy_path = temporary / "taxonomy.yaml"
+            taxonomy_path.write_text("skills:\n  - name: Python\n    aliases: [py]\n    keywords: [Python]\n  - name: Data analysis\n    aliases: [analytics]\n    keywords: [data analysis]\n", encoding="utf-8")
+            taxonomy = load_taxonomy(taxonomy_path)
+        record = normalize_course(raw_record(skills="", title="Python and data analysis"))
+        mapped = map_skills(record, taxonomy)
+        self.assertEqual([item["skill"] for item in mapped["inferred_skills"]], ["Python", "Data analysis"])
+        self.assertTrue(all(item["review_required"] for item in mapped["inferred_skills"]))
+        self.assertIn("inferred_skills_review", check_quality(mapped)["quality_flags"])
 
     def test_unconfigured_taxonomy_does_not_infer_skills(self):
         record = map_skills(normalize_course(raw_record(skills="")), None)
@@ -178,21 +189,24 @@ class StorageAndReleaseTests(unittest.TestCase):
             with (root / "releases" / "0.0.1" / "courses.csv").open(encoding="utf-8-sig", newline="") as stream:
                 self.assertIn("description", next(csv.reader(stream)))
 
-    def test_internal_seed_has_five_original_courses_with_complete_quizzes(self):
+    def test_internal_seed_courses_all_have_lessons_and_complete_quizzes(self):
         seed_path = Path(__file__).parents[1] / "datasets" / "internal" / "courses.json"
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
         courses = seed["courses"]
-        quiz_courses = [course for course in courses if course.get("quiz")]
-        self.assertGreaterEqual(len(courses), 5)
-        self.assertEqual(len(quiz_courses), 5)
+        self.assertGreaterEqual(len(courses), 20)
+        self.assertEqual(len({course["course_id"] for course in courses}), len(courses))
         for course in courses:
             self.assertEqual(course["offer_type"], "INTERNAL")
+            self.assertIn(course["language"], {"en", "vi"})
+            self.assertIsNone(course["price_amount"], course["course_id"])  # unknown price stays null, never 0
             self.assertGreaterEqual(len(course["lessons"]), 2)
             self.assertLessEqual(len(course["lessons"]), 3)
-        for course in quiz_courses:
-            self.assertEqual(len(course["quiz"]), 10)
-            self.assertTrue(all(0 <= item["answer_index"] < len(item["options"]) for item in course["quiz"]))
-
+            self.assertEqual(len(course["quiz"]), 10, course["course_id"])
+            for item in course["quiz"]:
+                self.assertEqual(len(item["options"]), 4)
+                self.assertEqual(len(set(item["options"])), 4)
+                self.assertTrue(0 <= item["answer_index"] < 4)
+                self.assertTrue(item["explanation"])
 
 if __name__ == "__main__":
     unittest.main()
