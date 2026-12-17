@@ -79,7 +79,8 @@ export function CourseDetail() {
         const secRes = await sectionsApi.list(id).catch(() => ({ data: [] as Section[] }))
         setSections(secRes.data || [])
       } else {
-        setSections([])
+        const secRes = await sectionsApi.preview(id).catch(() => ({ data: [] as Section[] }))
+        setSections(secRes.data || [])
       }
       setIsWishlisted(wishRes.data.is_wishlisted)
     } catch (err) {

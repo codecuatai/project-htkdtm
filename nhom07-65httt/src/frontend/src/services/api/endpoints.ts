@@ -77,6 +77,7 @@ export const coursesApi = {
 
 export const sectionsApi = {
   list: (courseId: string) => api.get<Section[]>(`/courses/${courseId}/sections`),
+  preview: (courseId: string) => api.get<Section[]>(`/courses/${courseId}/sections/preview`),
   get: (courseId: string, sectionId: string) => api.get<Section>(`/courses/${courseId}/sections/${sectionId}`),
   create: (courseId: string, data: { title: string; description?: string; order_index?: number }) =>
     api.post<Section>(`/courses/${courseId}/sections`, data),
