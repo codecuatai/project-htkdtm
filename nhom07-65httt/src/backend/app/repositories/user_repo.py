@@ -130,14 +130,23 @@ class UserRepository(BaseRepository):
             )
             return await self.create(new_user)
 
-    async def count_all(self) -> int:
-        from sqlalchemy import func
-        result = await self.db.execute(select(func.count(User.id)))
+    async def count_all(self, search: str | None = None) -> int:
+        from sqlalchemy import func, or_
+        stmt = select(func.count(User.id))
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(or_(User.email.ilike(term), User.full_name.ilike(term)))
+        result = await self.db.execute(stmt)
         return result.scalar() or 0
 
-    async def list_all(self, offset: int, limit: int) -> list[User]:
+    async def list_all(self, offset: int, limit: int, search: str | None = None) -> list[User]:
+        from sqlalchemy import or_
+        stmt = select(User)
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(or_(User.email.ilike(term), User.full_name.ilike(term)))
         result = await self.db.execute(
-            select(User)
+            stmt
             .order_by(User.created_at.desc())
             .offset(offset)
             .limit(limit)
