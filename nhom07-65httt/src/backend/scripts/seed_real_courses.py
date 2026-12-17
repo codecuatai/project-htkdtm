@@ -1528,71 +1528,54 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
         cat_by_name = {c.name.strip().lower(): c for c in categories}
         fallback_cat = cat_by_name.get("lập trình") or (categories[0] if categories else None)
 
-        # 3. Optionally clean out empty/stub INTERNAL courses (0 videos AND 0 quizzes)
+        # 3. Pre-load existing courses and video/quiz counts in bulk (fast over high-latency Neon DB)
+        all_existing_courses = (await db.execute(select(Course))).scalars().all()
+        existing_by_title = {c.title: c for c in all_existing_courses}
+
+        vid_counts = dict(
+            (
+                await db.execute(
+                    select(Section.course_id, func.count(Lesson.id))
+                    .join(Lesson, Lesson.section_id == Section.id)
+                    .where(Lesson.video_url.is_not(None), Lesson.video_url != "")
+                    .group_by(Section.course_id)
+                )
+            ).all()
+        )
+        quiz_counts = dict(
+            (
+                await db.execute(
+                    select(Section.course_id, func.count(Quiz.id))
+                    .join(Lesson, Lesson.section_id == Section.id)
+                    .join(Quiz, Quiz.lesson_id == Lesson.id)
+                    .group_by(Section.course_id)
+                )
+            ).all()
+        )
+
+        # Optionally clean out empty/stub INTERNAL courses (0 videos AND 0 quizzes)
         removed_count = 0
         if replace_stubs:
             real_titles = {spec["title"] for spec in all_courses}
-            existing_courses = (
-                await db.execute(select(Course).where(Course.offer_type == "INTERNAL"))
-            ).scalars().all()
-            for course in existing_courses:
-                if course.title in real_titles:
+            for course in all_existing_courses:
+                if course.offer_type != "INTERNAL" or course.title in real_titles:
                     continue
-                vid_count = (
-                    await db.execute(
-                        select(func.count(Lesson.id))
-                        .join(Section, Lesson.section_id == Section.id)
-                        .where(
-                            Section.course_id == course.id,
-                            Lesson.video_url.is_not(None),
-                            Lesson.video_url != "",
-                        )
-                    )
-                ).scalar() or 0
-                quiz_count = (
-                    await db.execute(
-                        select(func.count(Quiz.id))
-                        .join(Lesson, Quiz.lesson_id == Lesson.id)
-                        .join(Section, Lesson.section_id == Section.id)
-                        .where(Section.course_id == course.id)
-                    )
-                ).scalar() or 0
-                if vid_count == 0 and quiz_count == 0:
+                if vid_counts.get(course.id, 0) == 0 and quiz_counts.get(course.id, 0) == 0:
                     await db.delete(course)
                     removed_count += 1
-            await db.flush()
+            if removed_count:
+                await db.flush()
 
         # 4. Upsert all complete real courses
         created_or_updated = 0
         first_course_id: uuid.UUID | None = None
         for idx, spec in enumerate(all_courses):
             cat = cat_by_name.get(spec["category_name"].strip().lower()) or fallback_cat
-            existing = (
-                await db.execute(select(Course).where(Course.title == spec["title"]))
-            ).scalar_one_or_none()
+            existing = existing_by_title.get(spec["title"])
 
             if existing:
                 # Production-safe idempotency: skip if this real course already has videos & quizzes
-                existing_vids = (
-                    await db.execute(
-                        select(func.count(Lesson.id))
-                        .join(Section, Lesson.section_id == Section.id)
-                        .where(
-                            Section.course_id == existing.id,
-                            Lesson.video_url.is_not(None),
-                            Lesson.video_url != "",
-                        )
-                    )
-                ).scalar() or 0
-                existing_quizzes = (
-                    await db.execute(
-                        select(func.count(Quiz.id))
-                        .join(Lesson, Quiz.lesson_id == Lesson.id)
-                        .join(Section, Lesson.section_id == Section.id)
-                        .where(Section.course_id == existing.id)
-                    )
-                ).scalar() or 0
-                if existing_vids > 0 and existing_quizzes > 0:
+                if vid_counts.get(existing.id, 0) > 0 and quiz_counts.get(existing.id, 0) > 0:
                     if first_course_id is None:
                         first_course_id = existing.id
                     continue
