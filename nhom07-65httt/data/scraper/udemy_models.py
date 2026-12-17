@@ -30,6 +30,11 @@ class Course:
     learning_objectives: str = ""
     target_audience: str = ""
     scraped_at: str = ""
+    # Added in crawler v2. Appended after the legacy 27 columns so older CSV
+    # readers keep working; list values are stored as JSON arrays.
+    description: str = ""
+    skills: str = ""
+    provider: str = ""
 
     @classmethod
     def columns(cls):

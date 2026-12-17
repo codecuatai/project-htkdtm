@@ -14,7 +14,8 @@ class UdemyClient:
         self._last_request = 0.0
 
     def _wait(self):
-        wait = self.config.request_delay - (time.monotonic() - self._last_request)
+        delay = max(self.config.request_delay, self.robots.crawl_delay or 0)
+        wait = delay - (time.monotonic() - self._last_request)
         if wait > 0:
             time.sleep(wait)
 
