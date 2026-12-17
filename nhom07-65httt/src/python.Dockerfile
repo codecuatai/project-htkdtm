@@ -11,6 +11,7 @@ RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r /tmp
 FROM base AS api
 COPY --from=api-deps /opt/venv /opt/venv
 COPY --chown=appuser:appuser src/backend/app ./app
+COPY --chown=appuser:appuser src/backend/scripts ./scripts
 COPY --chown=appuser:appuser src/backend/alembic ./alembic
 COPY --chown=appuser:appuser src/backend/alembic.ini ./alembic.ini
 COPY --chown=appuser:appuser taxonomy ./taxonomy

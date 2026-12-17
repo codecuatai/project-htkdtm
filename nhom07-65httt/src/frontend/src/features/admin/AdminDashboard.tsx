@@ -110,7 +110,6 @@ export function AdminDashboard() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       void fetchUsers(page, searchQuery)
     }, searchQuery ? 250 : 0)
     return () => window.clearTimeout(timer)

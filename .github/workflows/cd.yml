@@ -99,6 +99,11 @@ jobs:
         run: |
           heroku run "MIGRATION_MODE=True alembic upgrade head" --app "$HEROKU_APP_NAME"
 
+      - name: Seed 10 complete real courses on Neon (idempotent)
+        if: matrix.run_migrations == true
+        run: |
+          heroku run "PYTHONPATH=/app python scripts/seed_real_courses.py --replace-stubs" --app "$HEROKU_APP_NAME"
+
   deploy-superset:
     name: CD · Superset BI
     needs: [deploy-heroku]

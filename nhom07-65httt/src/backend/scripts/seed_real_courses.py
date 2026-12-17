@@ -14,27 +14,25 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import sys
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import delete, func, select
+
 # Ensure app package is importable when executed as script
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from sqlalchemy import delete, func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.core.database import async_session_factory
-from app.models.category import Category
-from app.models.course import Course
-from app.models.course_content import Answer, Assignment, Lesson, Question, Quiz, Section
-from app.models.enrollment import Enrollment
-from app.models.user import User
+from app.core.database import async_session_factory  # noqa: E402
+from app.models.category import Category  # noqa: E402
+from app.models.course import Course  # noqa: E402
+from app.models.course_content import Answer, Assignment, Lesson, Question, Quiz, Section  # noqa: E402
+from app.models.enrollment import Enrollment  # noqa: E402
+from app.models.user import User  # noqa: E402
 
 
 def yt_embed(video_id: str) -> str:
@@ -1571,7 +1569,30 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
             ).scalar_one_or_none()
 
             if existing:
-                # Replace sections/lessons cleanly to ensure idempotent rich content
+                # Production-safe idempotency: skip if this real course already has videos & quizzes
+                existing_vids = (
+                    await db.execute(
+                        select(func.count(Lesson.id))
+                        .join(Section, Lesson.section_id == Section.id)
+                        .where(
+                            Section.course_id == existing.id,
+                            Lesson.video_url.is_not(None),
+                            Lesson.video_url != "",
+                        )
+                    )
+                ).scalar() or 0
+                existing_quizzes = (
+                    await db.execute(
+                        select(func.count(Quiz.id))
+                        .join(Lesson, Quiz.lesson_id == Lesson.id)
+                        .join(Section, Lesson.section_id == Section.id)
+                        .where(Section.course_id == existing.id)
+                    )
+                ).scalar() or 0
+                if existing_vids > 0 and existing_quizzes > 0:
+                    if first_course_id is None:
+                        first_course_id = existing.id
+                    continue
                 await db.execute(delete(Section).where(Section.course_id == existing.id))
                 course = existing
             else:
