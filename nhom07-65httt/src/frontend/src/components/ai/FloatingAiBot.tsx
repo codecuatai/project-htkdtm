@@ -168,7 +168,11 @@ export function FloatingAiBot() {
     isHeaderDrag: boolean
   } | null>(null)
 
-  const shouldRender = Boolean(user) && pathname.startsWith('/app') && !pathname.startsWith('/app/student/chat')
+  const shouldRender =
+    Boolean(user) &&
+    pathname.startsWith('/app') &&
+    !pathname.startsWith('/app/student/chat') &&
+    !pathname.startsWith('/app/admin')
 
   useEffect(() => {
     if (!mounted) return

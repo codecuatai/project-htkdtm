@@ -373,14 +373,15 @@ async def list_users(
     request: Request,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    search: str | None = Query(default=None, max_length=120),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """Retrieve all users with pagination, using UserRepository."""
+    """Retrieve all users with pagination and optional search, using UserRepository."""
     repo = UserRepository(db)
     offset = (page - 1) * page_size
-    users = await repo.list_all(offset, page_size)
-    total = await repo.count_all()
+    users = await repo.list_all(offset, page_size, search=search)
+    total = await repo.count_all(search=search)
 
     return {
         "items": [

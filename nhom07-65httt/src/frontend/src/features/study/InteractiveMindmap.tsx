@@ -173,6 +173,7 @@ export function InteractiveMindmap({
   isRegenerating = false,
 }: InteractiveMindmapProps) {
   const toast = useToast()
+  const containerRef = useRef<HTMLDivElement | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const markmapInstanceRef = useRef<Markmap | null>(null)
   const [copied, setCopied] = useState(false)
@@ -185,15 +186,25 @@ export function InteractiveMindmap({
   )
 
   useEffect(() => {
-    if (!svgRef.current || !markdown) return
+    const svg = svgRef.current
+    if (!svg || !markdown) return
+
+    const syncSvgPixels = () => {
+      const rect = containerRef.current?.getBoundingClientRect()
+      const width = Math.max(320, Math.round(rect?.width || 800))
+      const height = Math.max(400, Math.round(rect?.height || 440))
+      svg.setAttribute('width', String(width))
+      svg.setAttribute('height', String(height))
+    }
 
     try {
+      syncSvgPixels()
       const { root } = transformer.transform(markdown)
 
       if (!markmapInstanceRef.current) {
         // Create new markmap instance with nice pedagogical styling
         markmapInstanceRef.current = Markmap.create(
-          svgRef.current,
+          svg,
           {
             autoFit: true,
             duration: 300,
@@ -211,6 +222,17 @@ export function InteractiveMindmap({
     } catch (err) {
       console.error('Failed to render markmap:', err)
     }
+
+    const handleResize = () => {
+      syncSvgPixels()
+      try {
+        markmapInstanceRef.current?.fit()
+      } catch {
+        // Ignore fit errors during resize
+      }
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
   }, [markdown])
 
   const handleZoomIn = () => {
@@ -393,10 +415,12 @@ export function InteractiveMindmap({
       </div>
 
       {/* SVG Canvas */}
-      <div className="relative flex-1 min-h-[400px] w-full bg-background/50">
+      <div ref={containerRef} className="relative flex-1 min-h-[400px] w-full bg-background/50">
         <svg
           ref={svgRef}
-          className="h-full w-full min-h-[400px] touch-none cursor-grab active:cursor-grabbing select-none"
+          width={800}
+          height={440}
+          className="block h-full w-full min-h-[400px] touch-none cursor-grab active:cursor-grabbing select-none"
         />
       </div>
     </div>

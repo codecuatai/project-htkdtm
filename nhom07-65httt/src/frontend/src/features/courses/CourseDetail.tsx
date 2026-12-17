@@ -79,7 +79,8 @@ export function CourseDetail() {
         const secRes = await sectionsApi.list(id).catch(() => ({ data: [] as Section[] }))
         setSections(secRes.data || [])
       } else {
-        setSections([])
+        const secRes = await sectionsApi.preview(id).catch(() => ({ data: [] as Section[] }))
+        setSections(secRes.data || [])
       }
       setIsWishlisted(wishRes.data.is_wishlisted)
     } catch (err) {
@@ -251,7 +252,7 @@ export function CourseDetail() {
             </div>
           </div>
 
-          {!meta.isExternal && <Announcements courseId={course.id} />}
+          {!meta.isExternal && enrollment && <Announcements courseId={course.id} />}
 
           <div>
             <h2 className="text-xl font-semibold mb-4 text-foreground">

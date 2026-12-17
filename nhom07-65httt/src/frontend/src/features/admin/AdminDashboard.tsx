@@ -86,11 +86,11 @@ export function AdminDashboard() {
   }, [toast])
 
   const fetchUsers = useCallback(
-    async (p: number) => {
+    async (p: number, q: string) => {
       await Promise.resolve()
       setLoadingUsers(true)
       try {
-        const res = await adminApi.listUsers(p, pageSize)
+        const res = await adminApi.listUsers(p, pageSize, q)
         setUsers(res.data.items)
         setTotalUsers(res.data.total)
       } catch {
@@ -109,20 +109,16 @@ export function AdminDashboard() {
   }, [fetchAnalytics, fetchHealth])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchUsers(page)
-  }, [page, fetchUsers])
+    const timer = window.setTimeout(() => {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void fetchUsers(page, searchQuery)
+    }, searchQuery ? 250 : 0)
+    return () => window.clearTimeout(timer)
+  }, [page, searchQuery, fetchUsers])
 
   const totalPages = Math.max(1, Math.ceil(totalUsers / pageSize))
 
-  const filteredUsers = users.filter((u) => {
-    if (!searchQuery) return true
-    const q = searchQuery.toLowerCase()
-    return (
-      u.email.toLowerCase().includes(q) ||
-      (u.full_name && u.full_name.toLowerCase().includes(q))
-    )
-  })
+  const filteredUsers = users
 
   return (
     <div className="space-y-6 font-body">
@@ -137,7 +133,7 @@ export function AdminDashboard() {
               onClick={() => {
                 fetchAnalytics()
                 fetchHealth()
-                fetchUsers(page)
+                fetchUsers(page, searchQuery)
               }}
               variant="outline"
               size="sm"
@@ -273,12 +269,15 @@ export function AdminDashboard() {
             <Input
               placeholder="Tìm kiếm người dùng..."
               value={searchQuery}
-              onChange={setSearchQuery}
+              onChange={(val) => {
+                setSearchQuery(val)
+                setPage(1)
+              }}
               prefixIcon={<Search className="h-4 w-4 text-muted-foreground" />}
               className="w-56"
             />
             <Button
-              onClick={() => fetchUsers(page)}
+              onClick={() => fetchUsers(page, searchQuery)}
               variant="outline"
               size="sm"
               loading={loadingUsers}

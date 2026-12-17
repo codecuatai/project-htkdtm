@@ -265,7 +265,21 @@ export function LecturerCourseDetail() {
             <span className="text-muted-foreground">
               Kỹ năng đầu ra:{' '}
               <strong className="text-foreground">
-                {smartMeta?.output_skills?.length ? smartMeta.output_skills.join(', ') : course.tags || 'Chưa gắn taxonomy'}
+                {smartMeta?.output_skills?.length
+                  ? smartMeta.output_skills.join(', ')
+                  : (() => {
+                      const raw = course.tags?.trim()
+                      if (!raw) return 'Chưa gắn taxonomy'
+                      if (raw.startsWith('[') && raw.endsWith(']')) {
+                        try {
+                          const parsed = JSON.parse(raw)
+                          if (Array.isArray(parsed)) return parsed.join(', ') || 'Chưa gắn taxonomy'
+                        } catch {
+                          // fallback
+                        }
+                      }
+                      return raw
+                    })()}
               </strong>
             </span>
           </div>

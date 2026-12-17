@@ -382,7 +382,7 @@ export function StudentProfile() {
                 <p className="text-xs text-muted-foreground">
                   {intakeResult
                     ? intakeResult.recommendedTrack
-                    : 'Làm nhanh 5 câu trắc nghiệm để hệ thống gợi ý lộ trình học phù hợp.'}
+                    : 'Làm nhanh 20 câu trắc nghiệm đầu vào để hệ thống gợi ý lộ trình học phù hợp.'}
                 </p>
               </div>
               <Button

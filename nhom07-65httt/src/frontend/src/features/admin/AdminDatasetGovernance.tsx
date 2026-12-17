@@ -695,7 +695,14 @@ export function AdminDatasetGovernance() {
                           filteredRecords.map((rec) => (
                             <tr key={rec.id} className="hover:bg-muted/25">
                               <td className="px-3 py-3">
-                                <div className="font-semibold text-foreground">{rec.title}</div>
+                                <div className="font-semibold text-foreground">
+                                  {rec.title
+                                    .replace(/&amp;/g, '&')
+                                    .replace(/&quot;/g, '"')
+                                    .replace(/&#39;/g, "'")
+                                    .replace(/&lt;/g, '<')
+                                    .replace(/&gt;/g, '>')}
+                                </div>
                                 <div className="text-[11px] text-muted-foreground">{rec.source_platform}</div>
                               </td>
                               <td className="px-3 py-3 capitalize text-muted-foreground">{rec.level}</td>

@@ -395,13 +395,34 @@ def native_filters(
             for local_index, index in enumerate(chart_indexes, start=1)
             if index not in applicable_charts
         ]
-        targets = [
-            {
-                "datasetUuid": dataset_uuids[dataset_name],
-                "column": {"name": column_name},
+        if filter_type == "filter_time":
+            return {
+                "id": f"NATIVE_FILTER-{dashboard_key}-{name.lower().replace(' ', '-')}",
+                "name": name,
+                "type": "NATIVE_FILTER",
+                "filterType": "filter_time",
+                "targets": [{}],
+                "defaultDataMask": {
+                    "extraFormData": {},
+                    "filterState": {},
+                    "ownState": {},
+                },
+                "controlValues": {},
+                "cascadeParentIds": [],
+                "scope": {"rootPath": ["ROOT_ID"], "excluded": excluded},
             }
-            for dataset_name in target_datasets
-        ] if column_name else []
+
+        primary_dataset = target_datasets[0] if target_datasets else None
+        targets = (
+            [
+                {
+                    "datasetUuid": dataset_uuids[primary_dataset],
+                    "column": {"name": column_name},
+                }
+            ]
+            if column_name and primary_dataset
+            else [{}]
+        )
         return {
             "id": f"NATIVE_FILTER-{dashboard_key}-{name.lower().replace(' ', '-')}",
             "name": name,
@@ -418,7 +439,7 @@ def native_filters(
                 "ownState": {},
             },
             "controlValues": {
-                "enableEmptyFilter": True,
+                "enableEmptyFilter": False,
                 "defaultToFirstItem": False,
                 "multiSelect": True,
                 "searchAllOptions": True,

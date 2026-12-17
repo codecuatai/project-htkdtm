@@ -44,10 +44,10 @@ export function AdminUsers() {
   const [editRole, setEditRole] = useState('')
   const [editIsActive, setEditIsActive] = useState(true)
 
-  const fetchUsers = useCallback(async (p: number) => {
+  const fetchUsers = useCallback(async (p: number, q: string) => {
     setLoading(true)
     try {
-      const res = await adminApi.listUsers(p, pageSize)
+      const res = await adminApi.listUsers(p, pageSize, q)
       setUsers(res.data.items)
       setTotalUsers(res.data.total)
     } catch {
@@ -58,17 +58,16 @@ export function AdminUsers() {
   }, [toast])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchUsers(page)
-  }, [page, fetchUsers])
+    const timer = window.setTimeout(() => {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void fetchUsers(page, searchQuery)
+    }, searchQuery ? 250 : 0)
+    return () => window.clearTimeout(timer)
+  }, [page, searchQuery, fetchUsers])
 
   const totalPages = Math.max(1, Math.ceil(totalUsers / pageSize))
 
-  const filteredUsers = users.filter((u) => {
-    if (!searchQuery) return true
-    const q = searchQuery.toLowerCase()
-    return u.email.toLowerCase().includes(q) || (u.full_name && u.full_name.toLowerCase().includes(q))
-  })
+  const filteredUsers = users
 
   const handleCreate = async () => {
     if (!newEmail || !newPassword) {
@@ -81,7 +80,7 @@ export function AdminUsers() {
       toast({ type: 'success', title: 'Tạo người dùng thành công' })
       setShowCreateModal(false)
       setNewEmail(''); setNewPassword(''); setNewFullName(''); setNewRole('student')
-      fetchUsers(page)
+      fetchUsers(page, searchQuery)
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } }
       toast({ type: 'error', title: err?.response?.data?.detail || 'Không thể tạo người dùng' })
@@ -101,7 +100,7 @@ export function AdminUsers() {
       })
       toast({ type: 'success', title: 'Cập nhật người dùng thành công' })
       setEditingUser(null)
-      fetchUsers(page)
+      fetchUsers(page, searchQuery)
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } }
       toast({ type: 'error', title: err?.response?.data?.detail || 'Không thể cập nhật người dùng' })
@@ -117,7 +116,7 @@ export function AdminUsers() {
       await adminApi.deleteUser(deletingUser.id)
       toast({ type: 'success', title: 'Xóa người dùng thành công' })
       setDeletingUser(null)
-      fetchUsers(page)
+      fetchUsers(page, searchQuery)
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } }
       toast({ type: 'error', title: err?.response?.data?.detail || 'Không thể xóa người dùng' })
@@ -146,7 +145,10 @@ export function AdminUsers() {
           <Input
             placeholder="Tìm kiếm người dùng..."
             value={searchQuery}
-            onChange={setSearchQuery}
+            onChange={(val) => {
+              setSearchQuery(val)
+              setPage(1)
+            }}
             prefixIcon={<Search className="h-4 w-4" />}
           />
         </div>

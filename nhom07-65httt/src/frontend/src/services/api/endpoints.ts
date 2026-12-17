@@ -77,6 +77,7 @@ export const coursesApi = {
 
 export const sectionsApi = {
   list: (courseId: string) => api.get<Section[]>(`/courses/${courseId}/sections`),
+  preview: (courseId: string) => api.get<Section[]>(`/courses/${courseId}/sections/preview`),
   get: (courseId: string, sectionId: string) => api.get<Section>(`/courses/${courseId}/sections/${sectionId}`),
   create: (courseId: string, data: { title: string; description?: string; order_index?: number }) =>
     api.post<Section>(`/courses/${courseId}/sections`, data),
@@ -528,14 +529,22 @@ export const studyApi = {
 }
 
 export const adminApi = {
-  listUsers: (page = 1, pageSize = 20) =>
-    api.get('/admin/users', { params: { page, page_size: pageSize } }),
+  listUsers: (page = 1, pageSize = 20, search?: string) =>
+    api.get('/admin/users', {
+      params: {
+        page,
+        page_size: pageSize,
+        ...(search && search.trim() ? { search: search.trim() } : {}),
+      },
+    }),
   createUser: (data: { email: string; password: string; full_name?: string; role: string }) =>
     api.post('/admin/users', data),
   updateUser: (userId: string, data: { full_name?: string; role?: string; is_active?: boolean }) =>
     api.put(`/admin/users/${userId}`, data),
   deleteUser: (userId: string) =>
     api.delete(`/admin/users/${userId}`),
+  listAuditLogs: (params?: { action?: string; target_type?: string; page?: number; page_size?: number }) =>
+    api.get('/admin/audit-logs', { params }),
   listAllCourses: (params?: { page?: number; page_size?: number; search?: string; status?: string }) =>
     api.get('/admin/courses', { params }),
   deleteCourse: (courseId: string) =>
