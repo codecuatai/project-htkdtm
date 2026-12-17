@@ -41,3 +41,38 @@ class DashboardResponse(BaseModel):
     courses: list[DashboardCourseProgress]
     stats: DashboardStats
     recent_activity: list[DashboardActivity]
+
+
+class StreakDayStatus(BaseModel):
+    date: str
+    label: str
+    active: bool
+    is_today: bool
+
+
+class StreakMilestone(BaseModel):
+    days: int
+    title: str
+    unlocked: bool
+    progress_percent: int
+
+
+class StreakLeaderboardEntry(BaseModel):
+    rank: int
+    user_id: UUID
+    full_name: str
+    avatar_url: str | None = None
+    current_streak: int
+    longest_streak: int
+    weekly_activities: int
+    active_today: bool
+    is_current_user: bool = False
+
+
+class StreakLeaderboardResponse(BaseModel):
+    scope: str
+    total_students: int
+    me: StreakLeaderboardEntry
+    week_days: list[StreakDayStatus]
+    milestones: list[StreakMilestone]
+    leaderboard: list[StreakLeaderboardEntry]

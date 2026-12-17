@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.models.user import User
@@ -46,7 +46,21 @@ class UserRepository(BaseRepository):
         facebook_id: str | None = None,
         full_name: str | None = None,
         avatar_url: str | None = None,
+        requested_role: str = "student",
     ) -> User:
+        # OAuth providers can return signed avatar URLs with long query strings.
+        # The users.avatar_url column is varchar(500); omit an oversized image
+        # URL rather than failing account creation/login with a DB truncation error.
+        if avatar_url and len(avatar_url) > 500:
+            import logging
+
+            logging.warning("Skipping oversized %s avatar URL", oauth_provider)
+            avatar_url = None
+
+        # Public OAuth can create student or lecturer accounts, never admins.
+        if requested_role not in {"student", "lecturer"}:
+            requested_role = "student"
+
         user: User | None = None
         if google_id:
             result = await self.db.execute(
@@ -64,6 +78,11 @@ class UserRepository(BaseRepository):
 
         if user:
             changed = False
+            # Choosing the lecturer flow is an explicit self-service role request.
+            # Never demote lecturers or administrators when the student flow is used.
+            if requested_role == "lecturer" and user.role == "student":
+                user.role = "lecturer"
+                changed = True
             if google_id and not user.google_id:
                 user.google_id = google_id
                 changed = True
@@ -73,7 +92,8 @@ class UserRepository(BaseRepository):
             if not user.oauth_provider:
                 user.oauth_provider = oauth_provider
                 changed = True
-            if avatar_url and not user.avatar_url:
+            # OAuth profile URLs can expire or rotate; keep the newest provider URL.
+            if avatar_url and avatar_url != user.avatar_url:
                 user.avatar_url = avatar_url
                 changed = True
             if full_name and not user.full_name:
@@ -102,7 +122,7 @@ class UserRepository(BaseRepository):
                 password_hash=None,
                 full_name=full_name,
                 avatar_url=avatar_url,
-                role="student",
+                role=requested_role,
                 oauth_provider=oauth_provider,
                 google_id=google_id,
                 facebook_id=facebook_id,
@@ -110,14 +130,23 @@ class UserRepository(BaseRepository):
             )
             return await self.create(new_user)
 
-    async def count_all(self) -> int:
-        from sqlalchemy import func
-        result = await self.db.execute(select(func.count(User.id)))
+    async def count_all(self, search: str | None = None) -> int:
+        from sqlalchemy import func, or_
+        stmt = select(func.count(User.id))
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(or_(User.email.ilike(term), User.full_name.ilike(term)))
+        result = await self.db.execute(stmt)
         return result.scalar() or 0
 
-    async def list_all(self, offset: int, limit: int) -> list[User]:
+    async def list_all(self, offset: int, limit: int, search: str | None = None) -> list[User]:
+        from sqlalchemy import or_
+        stmt = select(User)
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            stmt = stmt.where(or_(User.email.ilike(term), User.full_name.ilike(term)))
         result = await self.db.execute(
-            select(User)
+            stmt
             .order_by(User.created_at.desc())
             .offset(offset)
             .limit(limit)
@@ -158,6 +187,20 @@ class UserRepository(BaseRepository):
             if token_version is not None:
                 user.token_version = token_version
             await self.db.commit()
+
+    async def set_password_if_unset(self, user_id: UUID, new_password_hash: str) -> bool:
+        """Set a password only when the user does not already have one."""
+        result = await self.db.execute(
+            update(User)
+            .where(User.id == user_id, User.password_hash.is_(None))
+            .values(
+                password_hash=new_password_hash,
+                reset_token=None,
+                reset_token_expiry=None,
+            )
+        )
+        await self.db.commit()
+        return result.rowcount == 1
 
     async def clear_reset_token(self, user_id: UUID) -> None:
         result = await self.db.execute(

@@ -102,16 +102,58 @@ async def get_current_user(
     return user
 
 
+CANONICAL_ROLES = frozenset({"student", "lecturer", "admin"})
+ROLE_ALIASES: dict[str, str] = {
+    "student": "student",
+    "lecturer": "lecturer",
+    "instructor": "lecturer",
+    "admin": "admin",
+}
+
+
+def normalize_role(role: str | None) -> str:
+    """Normalize role string into one of the 3 canonical SmartEdu roles."""
+    cleaned = (role or "").strip().lower()
+    return ROLE_ALIASES.get(cleaned, cleaned)
+
+
+def require_roles(*allowed_roles: str):
+    """Dependency factory enforcing one of the allowed canonical roles."""
+    normalized_allowed = {normalize_role(role) for role in allowed_roles}
+
+    def _dependency(current_user: User = Depends(get_current_user)) -> User:
+        if normalize_role(current_user.role) not in normalized_allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient role permissions",
+            )
+        return current_user
+
+    return _dependency
+
+
+def ensure_owner_or_admin(
+    current_user: User,
+    owner_id: UUID | None,
+    detail: str = "Not authorized to access this resource",
+) -> None:
+    """Enforce record-level ownership unless the actor is an admin."""
+    if normalize_role(current_user.role) == "admin":
+        return
+    if owner_id is None or current_user.id != owner_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """Require admin role."""
-    if current_user.role != "admin":
+    if normalize_role(current_user.role) != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return current_user
 
 
 def require_lecturer(current_user: User = Depends(get_current_user)) -> User:
-    """Require lecturer or admin role."""
-    if current_user.role not in ("lecturer", "admin"):
+    """Require lecturer (instructor) or admin role."""
+    if normalize_role(current_user.role) not in ("lecturer", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Lecturer access required")
     return current_user
 

@@ -222,7 +222,12 @@ def _normalize_video_url(value: str | None) -> str | None:
     if not value:
         return value
     value = value.strip()
-    if value.startswith("s3://") or value.startswith("file://"):
+    if value.lower().startswith("file://") or ".." in value:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid video_url: local file URIs and path traversal are not allowed",
+        )
+    if value.startswith("s3://"):
         return value
     bucket = settings.MINIO_BUCKET_NAME
     if value.startswith("/api/v1/documents/raw/"):

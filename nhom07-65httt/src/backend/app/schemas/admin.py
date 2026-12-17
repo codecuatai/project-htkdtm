@@ -21,6 +21,7 @@ class AdminUserResponse(BaseModel):
     id: UUID
     email: str
     full_name: str | None = None
+    avatar_url: str | None = None
     role: str
     is_active: bool
     created_at: datetime | None = None
@@ -44,6 +45,7 @@ class AdminCourseResponse(BaseModel):
     thumbnail_url: str | None
     price_vnd: int
     status: str
+    approval_status: str = "draft"
     level: str
     language: str
     created_at: datetime | None = None
@@ -87,6 +89,8 @@ class AiApiKeyListResponse(BaseModel):
 
 
 class AiProviderSettingResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     provider: str
     model_id: str
     updated_at: datetime
@@ -94,4 +98,6 @@ class AiProviderSettingResponse(BaseModel):
 
 
 class AiProviderSettingUpdate(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     model_id: str = Field(..., min_length=3, max_length=100, pattern=r"^gemini-[A-Za-z0-9._-]+$")

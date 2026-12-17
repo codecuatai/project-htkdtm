@@ -9,8 +9,10 @@ REQUIRED_CORS_ORIGINS = {
     "https://www.learninghubs.tech",
     "http://localhost:5173",
     "http://localhost:3000",
+    "http://localhost:13000",
     "http://127.0.0.1:3000",
     "http://127.0.0.1:5173",
+    "http://127.0.0.1:13000",
 }
 
 
@@ -61,10 +63,18 @@ class Settings(BaseSettings):
 
     # OAuth Settings
     GOOGLE_CLIENT_ID: str = ""
-    GOOGLE_CLIENT_SECRET: str = ""
     FACEBOOK_APP_ID: str = ""
     FACEBOOK_APP_SECRET: str = ""
+    FACEBOOK_GRAPH_API_VERSION: str = "v27.0"
 
+    # Superset BI embedding (admin-only guest tokens)
+    SUPERSET_URL: str = "http://superset:8088"
+    SUPERSET_PUBLIC_URL: str = "http://localhost:8088"
+    SUPERSET_EMBED_ALLOWED_DOMAINS: str = (
+        "https://learninghubs.tech,https://www.learninghubs.tech,http://localhost:3000"
+    )
+    SUPERSET_ADMIN_USER: str = "admin"
+    SUPERSET_ADMIN_PASSWORD: str = ""
 
     CORS_ORIGINS: Any = ["http://localhost:5173", *sorted(REQUIRED_CORS_ORIGINS)]
     FRONTEND_URL: str = "https://learninghubs.tech"
@@ -134,17 +144,21 @@ class Settings(BaseSettings):
     MAIL_FROM_NAME: str = "Learning Hub"
 
     # Payment Gateway Configuration
-    VNPAY_URL: str = "https://sandbox.vnpay.vn/payv2/vpcpay.html"
+    VNPAY_URL: str = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
     VNPAY_MERCHANT_ID: str = ""
     VNPAY_HASH_SECRET: str = ""
+    VNPAY_BANK_CODE: str = "VNPAYQR"
     VNPAY_RETURN_URL: str = "http://localhost:3000/payment/return"
+    # Configure this URL in the VNPAY merchant portal; callbacks are sent to the API.
+    VNPAY_IPN_URL: str = ""
 
     MOMO_URL: str = "https://test-payment.momo.vn/v2/gateway/api/create"
     MOMO_PARTNER_CODE: str = ""
     MOMO_ACCESS_KEY: str = ""
     MOMO_SECRET_KEY: str = ""
     MOMO_RETURN_URL: str = "http://localhost:3000/payment/return"
-    ENABLE_MOCK_PAYMENT: bool = True
+    MOMO_IPN_URL: str = ""
+    ENABLE_MOCK_PAYMENT: bool = False
 
     @model_validator(mode="after")
     def validate_secrets(self) -> "Settings":

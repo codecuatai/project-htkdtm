@@ -67,6 +67,12 @@ export function StudentSocialChat() {
   const [userResults, setUserResults] = useState<SocialChatUser[]>([])
   const [selectedUsers, setSelectedUsers] = useState<SocialChatUser[]>([])
   const [creating, setCreating] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviting, setInviting] = useState(false)
+  const [roomActionsOpen, setRoomActionsOpen] = useState(false)
+  const [roomNameDraft, setRoomNameDraft] = useState('')
+  const [savingRoomName, setSavingRoomName] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const selectedRoom = rooms.find((room) => room.id === selectedRoomId) ?? null
@@ -211,6 +217,56 @@ export function StudentSocialChat() {
       setError('Không thể tạo nhóm chat mới.')
     } finally {
       setCreating(false)
+    }
+  }
+
+  const addMemberByEmail = async () => {
+    if (!selectedRoom || selectedRoom.kind !== 'group' || !inviteEmail.trim()) return
+    setInviting(true)
+    try {
+      const res = await socialChatApi.addMember(selectedRoom.id, inviteEmail.trim())
+      setRooms((current) => current.map((room) => room.id === res.data.id ? res.data : room))
+      setInviteEmail('')
+      setInviteOpen(false)
+      setError(null)
+    } catch (caught) {
+      const detail = (caught as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Không thể thêm thành viên vào nhóm.')
+    } finally {
+      setInviting(false)
+    }
+  }
+
+  const saveRoomName = async () => {
+    if (!selectedRoom || !roomNameDraft.trim()) return
+    setSavingRoomName(true)
+    try {
+      const res = await socialChatApi.renameRoom(selectedRoom.id, roomNameDraft.trim())
+      setRooms((current) => current.map((room) => room.id === res.data.id ? res.data : room))
+      setRoomActionsOpen(false)
+      setError(null)
+    } catch (caught) {
+      const detail = (caught as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Không thể đổi tên nhóm.')
+    } finally {
+      setSavingRoomName(false)
+    }
+  }
+
+  const deleteSelectedRoom = async () => {
+    if (!selectedRoom || selectedRoom.kind !== 'group') return
+    if (!window.confirm(`Xóa nhóm “${selectedRoom.name}” và toàn bộ tin nhắn trong nhóm?`)) return
+    try {
+      await socialChatApi.deleteRoom(selectedRoom.id)
+      const remaining = rooms.filter((room) => room.id !== selectedRoom.id)
+      setRooms(remaining)
+      setSelectedRoomId(remaining[0]?.id ?? null)
+      setMessages([])
+      setRoomActionsOpen(false)
+      setError(null)
+    } catch (caught) {
+      const detail = (caught as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+      setError(typeof detail === 'string' ? detail : 'Không thể xóa nhóm.')
     }
   }
 
@@ -396,14 +452,16 @@ export function StudentSocialChat() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="icon" aria-label="Mời thành viên" title="Mời thành viên" onClick={() => setCreateOpen(true)}>
-                    <UserPlus className="h-4 w-4" />
-                  </Button>
-                  <Button variant="ghost" size="icon" aria-label="Tùy chọn khác" title="Tùy chọn khác">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </div>
+                {selectedRoom.kind === 'group' && selectedRoom.can_manage && (
+                  <div className="flex items-center gap-1">
+                    <Button variant="ghost" size="icon" aria-label="Thêm thành viên bằng email" title="Thêm thành viên bằng email" onClick={() => setInviteOpen(true)}>
+                      <UserPlus className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" aria-label="Sửa hoặc xóa nhóm" title="Sửa hoặc xóa nhóm" onClick={() => { setRoomNameDraft(selectedRoom.name); setRoomActionsOpen(true) }}>
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto bg-muted/10 p-4" data-testid="friends-chat-messages">
@@ -533,6 +591,49 @@ export function StudentSocialChat() {
                 })}
               </div>
             )}
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title="Thêm thành viên"
+        description="Nhập email của tài khoản đã đăng ký để mời vào nhóm."
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setInviteOpen(false)}>Hủy</Button>
+            <Button onClick={addMemberByEmail} disabled={!inviteEmail.includes('@') || inviting} loading={inviting} icon={<UserPlus className="h-4 w-4" />}>Thêm vào nhóm</Button>
+          </>
+        )}
+      >
+        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void addMemberByEmail() }}>
+          <label className="text-sm font-medium text-foreground" htmlFor="social-chat-member-email">Email thành viên</label>
+          <Input id="social-chat-member-email" type="email" autoComplete="email" value={inviteEmail} onChange={setInviteEmail} placeholder="ten@example.com" />
+        </form>
+      </Modal>
+
+      <Modal
+        open={roomActionsOpen}
+        onClose={() => setRoomActionsOpen(false)}
+        title="Quản lý nhóm chat"
+        description="Đổi tên nhóm hoặc xóa nhóm cùng toàn bộ tin nhắn."
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setRoomActionsOpen(false)}>Đóng</Button>
+            <Button onClick={saveRoomName} disabled={!roomNameDraft.trim() || savingRoomName} loading={savingRoomName}>Lưu tên nhóm</Button>
+          </>
+        )}
+      >
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-foreground" htmlFor="social-chat-room-name">Tên nhóm</label>
+            <Input id="social-chat-room-name" value={roomNameDraft} onChange={setRoomNameDraft} maxLength={255} placeholder="Nhập tên nhóm" />
+          </div>
+          <div className="border-t border-border pt-4">
+            <p className="text-sm font-medium text-destructive">Xóa nhóm</p>
+            <p className="mt-1 text-xs text-muted-foreground">Hành động này xóa nhóm và lịch sử tin nhắn, không thể hoàn tác.</p>
+            <Button variant="ghost" className="mt-3 text-destructive hover:text-destructive" onClick={() => void deleteSelectedRoom()}>Xóa nhóm chat</Button>
           </div>
         </div>
       </Modal>

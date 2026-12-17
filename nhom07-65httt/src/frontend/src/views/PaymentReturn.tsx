@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
-import { paymentsApi } from '../services/api'
+import { enrollmentsApi, paymentsApi } from '../services/api'
 import { Spinner } from '../components/ui/Spinner'
 import { Card } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
@@ -12,7 +12,7 @@ export function PaymentReturn() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const user = useAppStore((state) => state.auth.user)
-  const [status, setStatus] = useState<'loading' | 'success' | 'failed'>('loading')
+  const [status, setStatus] = useState<'loading' | 'success' | 'failed' | 'pending'>('loading')
   const [message, setMessage] = useState('')
   const [courseId, setCourseId] = useState<string | null>(null)
 
@@ -21,7 +21,8 @@ export function PaymentReturn() {
 
   useEffect(() => {
     const paymentId = searchParams?.get('payment_id') || searchParams?.get('vnp_TxnRef') || searchParams?.get('orderId')
-    const statusCode = searchParams?.get('vnp_ResponseCode') || searchParams?.get('resultCode')
+    const paymentData: Record<string, string> = {}
+    searchParams?.forEach((value, key) => { paymentData[key] = value })
 
     const verifyPayment = async () => {
       if (!paymentId) {
@@ -31,31 +32,48 @@ export function PaymentReturn() {
       }
 
       try {
-        const res = await paymentsApi.getStatus(paymentId)
-        const paymentStatus = res.data.status
-        if (res.data.course_id) {
-          setCourseId(res.data.course_id)
+        const current = await paymentsApi.getStatus(paymentId)
+        const courseIdFromPayment = current.data.course_id
+        if (courseIdFromPayment) setCourseId(courseIdFromPayment)
+
+        const paymentMethod = paymentData.vnp_SecureHash
+          ? 'vnpay'
+          : paymentData.signature
+            ? 'momo'
+            : null
+
+        // The browser return URL is only a notification. Verify its signed
+        // payload on the API before granting course access.
+        if (paymentMethod && courseIdFromPayment) {
+          try {
+            await enrollmentsApi.confirmGatewayPayment(courseIdFromPayment, {
+              transaction_id: paymentId,
+              payment_method: paymentMethod,
+              payment_data: paymentData,
+            })
+          } catch {
+            // IPN may already have recorded success, or the signed callback
+            // may represent a declined/cancelled payment. Read the DB state below.
+          }
         }
 
-        if (paymentStatus === 'paid' || statusCode === '00' || statusCode === '0') {
+        const latest = await paymentsApi.getStatus(paymentId)
+        if (latest.data.course_id) setCourseId(latest.data.course_id)
+
+        if (latest.data.status === 'paid' || latest.data.status === 'completed') {
           setStatus('success')
           setMessage('Thanh toán thành công! Bạn có thể bắt đầu học ngay.')
-        } else if (statusCode === '24') {
+        } else if (latest.data.status === 'failed' || latest.data.status === 'cancelled') {
           setStatus('failed')
-          setMessage('Thanh toán đã bị hủy')
+          setMessage('Giao dịch chưa thành công. Bạn có thể quay lại và thử thanh toán lại.')
         } else {
-          setStatus('failed')
-          setMessage(`Thanh toán thất bại. Mã lỗi: ${statusCode || paymentStatus}`)
+          setStatus('pending')
+          setMessage('Đang chờ cổng thanh toán xác nhận. Vui lòng đợi một chút rồi kiểm tra lại; đừng thanh toán lần nữa khi giao dịch còn đang xử lý.')
         }
       } catch (err) {
         const axiosErr = err as { response?: { data?: { detail?: string } } }
-        if (statusCode === '00' || statusCode === '0') {
-          setStatus('success')
-          setMessage('Thanh toán thành công! Bạn có thể bắt đầu học ngay.')
-        } else {
-          setStatus('failed')
-          setMessage(axiosErr?.response?.data?.detail || 'Không thể xác minh thanh toán')
-        }
+        setStatus('pending')
+        setMessage(axiosErr?.response?.data?.detail || 'Chưa thể xác minh trạng thái giao dịch. Hệ thống sẽ chỉ mở khóa học sau khi nhận xác nhận hợp lệ từ cổng thanh toán.')
       }
     }
 
@@ -113,6 +131,20 @@ export function PaymentReturn() {
               <Button onClick={() => router.push(myCoursesPath)}>
                 Khóa học của tôi
               </Button>
+            </div>
+          </>
+        )}
+
+        {status === 'pending' && (
+          <>
+            <div className="w-16 h-16 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center mx-auto mb-4">
+              <span className="text-3xl">…</span>
+            </div>
+            <h2 className="text-xl font-semibold mb-2">Đang chờ xác nhận thanh toán</h2>
+            <p className="text-muted-foreground mb-6">{message}</p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <Button onClick={() => window.location.reload()}>Kiểm tra lại</Button>
+              <Button variant="outline" onClick={() => router.push(myCoursesPath)}>Khóa học của tôi</Button>
             </div>
           </>
         )}

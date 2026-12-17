@@ -59,16 +59,18 @@ def grade_essay_task(self, document_id: str, submission_id: str, essay_text: str
 
 
 def _update_submission(submission_id: str, score: float, feedback: str, raw_json: str) -> None:
-    try:
-        from src.utils.database import connect_db
+    from src.utils.database import connect_db
 
-        conn = connect_db()
+    conn = connect_db()
+    try:
         cur = conn.cursor()
         cur.execute(
             "UPDATE essay_submissions SET ai_grade = %s, ai_feedback = %s WHERE id = %s",
             (score, feedback, submission_id),
         )
         conn.commit()
-        conn.close()
     except Exception:
-        pass
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

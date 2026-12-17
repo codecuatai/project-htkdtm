@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { GoogleOAuthProvider } from '@react-oauth/google'
 import {
   ArrowRight,
   ArrowLeft,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useGoogleLogin } from '@react-oauth/google'
 import { useAppStore } from '../stores/appStore'
+import { authApi } from '../services/api/endpoints'
 import { Button } from '../components/ui/Button'
 import { AuthInput } from '../components/auth/AuthInput'
 import { SocialLoginButton } from '../components/auth/SocialLoginButton'
@@ -27,6 +29,8 @@ import { cn } from '../utils/cn'
 
 type Variant = 'login' | 'register'
 type Role = 'student' | 'lecturer'
+
+const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || ''
 
 // ── Facebook SDK types (module-level) ──────────────────────────────────────
 interface FBAuthResponse {
@@ -52,6 +56,34 @@ const getFbWindow = (): FacebookWindow | undefined =>
 const lecturerBlurb =
   'Tài khoản Giảng viên dùng để mở lớp, đăng giáo trình và theo dõi học viên. Vui lòng dùng email công việc để được tin tưởng hơn.'
 
+function GoogleOAuthLoginButton({
+  disabled,
+  loading,
+  onSuccess,
+  onError,
+}: {
+  disabled: boolean
+  loading: boolean
+  onSuccess: (accessToken: string) => Promise<void>
+  onError: () => void
+}) {
+  const requestLogin = useGoogleLogin({
+    onSuccess: (tokenResponse) => {
+      void onSuccess(tokenResponse.access_token)
+    },
+    onError,
+  })
+
+  return (
+    <SocialLoginButton
+      provider="google"
+      onClick={() => requestLogin()}
+      loading={loading}
+      disabled={disabled}
+    />
+  )
+}
+
 function AuthShell({ variant }: { variant: Variant }) {
   const content = {
     login: {
@@ -70,6 +102,49 @@ function AuthShell({ variant }: { variant: Variant }) {
   const register = useAppStore((s) => s.auth.register)
   const googleLogin = useAppStore((s) => s.auth.googleLogin)
   const facebookLogin = useAppStore((s) => s.auth.facebookLogin)
+  const [oauthProviderConfig, setOAuthProviderConfig] = useState<
+    | { status: 'loading' }
+    | { status: 'ready'; googleClientId: string | null; facebookAppId: string | null }
+    | { status: 'unavailable' }
+  >({ status: 'loading' })
+  const [facebookSdkStatus, setFacebookSdkStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+
+  useEffect(() => {
+    let cancelled = false
+    void authApi
+      .oauthProviders()
+      .then(({ data }) => {
+        if (!cancelled) {
+          setOAuthProviderConfig({
+            status: 'ready',
+            googleClientId: data.google_client_id,
+            facebookAppId: data.facebook_app_id,
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setOAuthProviderConfig({ status: 'unavailable' })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const publicGoogleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || ''
+  const publicFacebookAppId = process.env.NEXT_PUBLIC_FACEBOOK_APP_ID?.trim() || ''
+  const googleOAuthConfigured =
+    oauthProviderConfig.status === 'ready' &&
+    Boolean(publicGoogleClientId) &&
+    oauthProviderConfig.googleClientId === publicGoogleClientId
+  const facebookOAuthConfigured =
+    oauthProviderConfig.status === 'ready' &&
+    Boolean(publicFacebookAppId) &&
+    oauthProviderConfig.facebookAppId === publicFacebookAppId
+  const unavailableOAuthProviders = [
+    !googleOAuthConfigured ? 'Google' : null,
+    !facebookOAuthConfigured ? 'Facebook' : null,
+  ].filter((provider): provider is string => provider !== null)
 
   const fromPath = searchParams?.get('from') || undefined
 
@@ -108,6 +183,9 @@ function AuthShell({ variant }: { variant: Variant }) {
     (user: { role?: string } | null) => {
       if (
         fromPath &&
+        fromPath.startsWith('/') &&
+        !fromPath.startsWith('//') &&
+        !fromPath.startsWith('/\\') &&
         !fromPath.includes('/login') &&
         !fromPath.includes('/register') &&
         !fromPath.includes('/welcome')
@@ -128,7 +206,7 @@ function AuthShell({ variant }: { variant: Variant }) {
       setSocialLoading('facebook')
       setErrors({})
       try {
-        await facebookLogin(accessToken)
+        await facebookLogin(accessToken, selectedRole)
         const user = useAppStore.getState().auth.user
         router.push(getRedirectPath(user))
       } catch (err: unknown) {
@@ -138,7 +216,7 @@ function AuthShell({ variant }: { variant: Variant }) {
         setSocialLoading(null)
       }
     },
-    [facebookLogin, router, getRedirectPath]
+    [facebookLogin, router, getRedirectPath, selectedRole]
   )
 
   // Effect 1: Load Facebook SDK script & capture access_token from URL hash into a ref.
@@ -146,21 +224,34 @@ function AuthShell({ variant }: { variant: Variant }) {
   useEffect(() => {
     const appId = process.env.NEXT_PUBLIC_FACEBOOK_APP_ID
     const fbWin = getFbWindow()
-    if (appId && fbWin && !fbWin.FB) {
-      const script = document.createElement('script')
-      script.src = 'https://connect.facebook.net/en_US/sdk.js'
-      script.async = true
-      script.defer = true
-      script.crossOrigin = 'anonymous'
-      script.onload = () => {
-        fbWin.FB?.init({
-          appId,
-          cookie: true,
-          xfbml: true,
-          version: 'v18.0',
-        })
+    let active = true
+
+    const initializeFacebookSdk = () => {
+      if (!active || !appId || !fbWin?.FB) return
+      fbWin.FB.init({
+        appId,
+        cookie: true,
+        xfbml: true,
+        version: process.env.NEXT_PUBLIC_FACEBOOK_GRAPH_API_VERSION?.trim() || 'v27.0',
+      })
+      setFacebookSdkStatus('ready')
+    }
+
+    if (appId && fbWin?.FB) {
+      initializeFacebookSdk()
+    } else if (appId && fbWin) {
+      let script = document.getElementById('facebook-jssdk') as HTMLScriptElement | null
+      if (!script) {
+        script = document.createElement('script')
+        script.id = 'facebook-jssdk'
+        script.src = 'https://connect.facebook.net/en_US/sdk.js'
+        script.async = true
+        script.defer = true
+        script.crossOrigin = 'anonymous'
       }
-      document.body.appendChild(script)
+      script.addEventListener('load', initializeFacebookSdk, { once: true })
+      script.addEventListener('error', () => active && setFacebookSdkStatus('error'), { once: true })
+      if (!script.isConnected) document.body.appendChild(script)
     }
 
     if (window.location.hash.includes('access_token=')) {
@@ -170,6 +261,10 @@ function AuthShell({ variant }: { variant: Variant }) {
         window.history.replaceState(null, '', window.location.pathname)
         pendingFbTokenRef.current = token
       }
+    }
+
+    return () => {
+      active = false
     }
   }, [])
 
@@ -183,12 +278,12 @@ function AuthShell({ variant }: { variant: Variant }) {
     }
   }, [handleFacebookTokenLogin])
 
-  const triggerGoogleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
+  const handleGoogleTokenLogin = useCallback(
+    async (accessToken: string) => {
       setSocialLoading('google')
       setErrors({})
       try {
-        await googleLogin(tokenResponse.access_token)
+        await googleLogin(accessToken, selectedRole)
         const user = useAppStore.getState().auth.user
         router.push(getRedirectPath(user))
       } catch (err: unknown) {
@@ -198,36 +293,39 @@ function AuthShell({ variant }: { variant: Variant }) {
         setSocialLoading(null)
       }
     },
-    onError: () => {
-      setErrors({ form: 'Đăng nhập Google đã bị hủy hoặc thất bại.' })
-    },
-  })
+    [googleLogin, router, getRedirectPath, selectedRole]
+  )
 
   const handleFacebookClick = () => {
-    const appId = process.env.NEXT_PUBLIC_FACEBOOK_APP_ID
     const fbWin = getFbWindow()
-    if (fbWin?.FB) {
-      setSocialLoading('facebook')
-      fbWin.FB.login(
-        (response) => {
-          if (response.authResponse?.accessToken) {
-            void handleFacebookTokenLogin(response.authResponse.accessToken)
-          } else {
-            setSocialLoading(null)
-          }
-        },
-        { scope: 'email,public_profile' }
-      )
-    } else if (appId) {
-      const redirectUri = window.location.origin + '/login'
-      const fbUrl = `https://www.facebook.com/v18.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(
-        redirectUri
-      )}&response_type=token&scope=email,public_profile`
-      window.location.href = fbUrl
-    } else {
-      setErrors({ form: 'Chưa cấu hình Facebook App ID trong .env' })
+    if (!fbWin?.FB || facebookSdkStatus !== 'ready') {
+      setErrors({ form: 'Facebook Login chưa tải xong. Hãy tải lại trang rồi thử lại.' })
+      return
     }
+
+    setSocialLoading('facebook')
+    fbWin.FB.login(
+      (response) => {
+        if (response.authResponse?.accessToken) {
+          void handleFacebookTokenLogin(response.authResponse.accessToken)
+        } else {
+          setSocialLoading(null)
+        }
+      },
+      // Request only the standard public profile permission. The backend can
+      // identify Facebook users without requesting the optional email scope.
+      { scope: 'public_profile' }
+    )
   }
+
+  const facebookLoginDisabled =
+    loading || socialLoading !== null || !facebookOAuthConfigured || facebookSdkStatus !== 'ready'
+
+  const facebookSdkStatusMessage = facebookOAuthConfigured && facebookSdkStatus !== 'ready'
+    ? facebookSdkStatus === 'error'
+      ? 'Facebook Login SDK không tải được. Kiểm tra kết nối mạng hoặc trình chặn nội dung.'
+      : 'Đang tải Facebook Login…'
+    : null
 
   const validateAccount = () => {
     const errs: Record<string, string> = {}
@@ -280,7 +378,7 @@ function AuthShell({ variant }: { variant: Variant }) {
       setErrors(errs)
       if (Object.keys(errs).length > 0) return
       setLecturerStep(2)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      document.getElementById('auth-form-scroll')?.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
 
@@ -324,12 +422,12 @@ function AuthShell({ variant }: { variant: Variant }) {
     : isStudent
       ? {
           title: 'Tạo tài khoản Học viên',
-          subtitle: 'Học cùng AI tutor, luyện đề mỗi ngày và theo dõi tiến độ rõ ràng.',
+          subtitle: '',
         }
       : lecturerStep === 1
         ? {
             title: 'Trở thành Giảng viên',
-            subtitle: 'Tạo tài khoản để thiết kế khóa học và quản lý lớp học của bạn.',
+            subtitle: '',
           }
         : {
             title: 'Hồ sơ giảng dạy',
@@ -347,18 +445,18 @@ function AuthShell({ variant }: { variant: Variant }) {
   return (
     <AuthLayout role={selectedRole}>
       {/* Header */}
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         {isLecturerRegister && (
           <ol
-            className="flex items-center gap-2 text-[13px] font-medium text-muted-foreground"
+            className="flex items-center gap-2 text-xs font-medium text-muted-foreground mb-1"
             aria-label="Tiến trình đăng ký giảng viên"
           >
             <li aria-current={lecturerStep === 1 ? 'step' : undefined}>
               <span
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1',
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5',
                   lecturerStep === 1
-                    ? 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300'
+                    ? 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300'
                     : 'border-border text-muted-foreground'
                 )}
               >
@@ -366,7 +464,7 @@ function AuthShell({ variant }: { variant: Variant }) {
                   className={cn(
                     'flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
                     lecturerStep === 1
-                      ? 'bg-purple-600 text-white'
+                      ? 'bg-fuchsia-600 text-white'
                       : lecturerStep > 1
                         ? 'bg-success text-white'
                         : 'bg-muted text-muted-foreground'
@@ -377,20 +475,20 @@ function AuthShell({ variant }: { variant: Variant }) {
                 Tài khoản
               </span>
             </li>
-            <li aria-hidden="true" className="h-px w-6 bg-border" />
+            <li aria-hidden="true" className="h-px w-5 bg-border" />
             <li aria-current={lecturerStep === 2 ? 'step' : undefined}>
               <span
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1',
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5',
                   lecturerStep === 2
-                    ? 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300'
+                    ? 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300'
                     : 'border-border text-muted-foreground'
                 )}
               >
                 <span
                   className={cn(
                     'flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
-                    lecturerStep === 2 ? 'bg-purple-600 text-white' : 'bg-muted text-muted-foreground'
+                    lecturerStep === 2 ? 'bg-fuchsia-600 text-white' : 'bg-muted text-muted-foreground'
                   )}
                 >
                   2
@@ -400,19 +498,21 @@ function AuthShell({ variant }: { variant: Variant }) {
             </li>
           </ol>
         )}
-        <h1 className="font-display text-[clamp(1.625rem,1.35rem+1.25vw,2.125rem)] font-bold leading-tight tracking-tight text-foreground">
+        <h1 className="font-display text-2xl sm:text-[1.75rem] font-bold leading-tight tracking-tight text-foreground">
           {header.title}
         </h1>
-        <p className="text-[15px] leading-relaxed text-muted-foreground">{header.subtitle}</p>
+        {header.subtitle && (
+          <p className="text-sm leading-relaxed text-muted-foreground">{header.subtitle}</p>
+        )}
       </div>
 
       {/* Role segmented control (register only) */}
       {isRegister && (
-        <div className="mt-6">
+        <div className="mt-4">
           <div
             role="tablist"
             aria-label="Chọn vai trò tài khoản"
-            className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/60 p-1"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/60 p-1"
           >
             <button
               type="button"
@@ -420,20 +520,20 @@ function AuthShell({ variant }: { variant: Variant }) {
               aria-selected={isStudent}
               onClick={() => handleSelectRole('student')}
               className={cn(
-                'flex min-h-[52px] items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-all duration-200',
+                'flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold transition-all duration-200',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
                 isStudent
-                  ? 'bg-surface-elevated text-foreground shadow-soft ring-1 ring-border'
+                  ? 'bg-surface-elevated text-foreground shadow-soft ring-1 ring-pink-500/30'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
               <GraduationCap
-                className={cn('h-[18px] w-[18px]', isStudent ? 'text-blue-600' : 'text-muted-foreground')}
+                className={cn('h-4 w-4 shrink-0', isStudent ? 'text-pink-600' : 'text-muted-foreground')}
                 aria-hidden="true"
               />
-              <span>
+              <span className="text-left leading-tight">
                 Học viên
-                <span className="block text-xs font-normal text-muted-foreground">Học & luyện tập</span>
+                <span className="block text-[11px] font-normal text-muted-foreground">Học &amp; luyện tập</span>
               </span>
             </button>
             <button
@@ -442,26 +542,26 @@ function AuthShell({ variant }: { variant: Variant }) {
               aria-selected={!isStudent}
               onClick={() => handleSelectRole('lecturer')}
               className={cn(
-                'flex min-h-[52px] items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-all duration-200',
+                'flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-semibold transition-all duration-200',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
                 !isStudent
-                  ? 'bg-surface-elevated text-foreground shadow-soft ring-1 ring-purple-500/30'
+                  ? 'bg-surface-elevated text-foreground shadow-soft ring-1 ring-fuchsia-500/30'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
               <Briefcase
-                className={cn('h-[18px] w-[18px]', !isStudent ? 'text-purple-600' : 'text-muted-foreground')}
+                className={cn('h-4 w-4 shrink-0', !isStudent ? 'text-fuchsia-600' : 'text-muted-foreground')}
                 aria-hidden="true"
               />
-              <span>
+              <span className="text-left leading-tight">
                 Giảng viên
-                <span className="block text-xs font-normal text-muted-foreground">Dạy & quản lý lớp</span>
+                <span className="block text-[11px] font-normal text-muted-foreground">Dạy &amp; quản lý lớp</span>
               </span>
             </button>
           </div>
           {!isStudent && lecturerStep === 1 && (
-            <p className="mt-2.5 flex items-start gap-1.5 rounded-xl border border-purple-500/20 bg-purple-500/[0.06] px-3 py-2 text-[13px] leading-relaxed text-muted-foreground">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-purple-600" aria-hidden="true" />
+            <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-fuchsia-500/20 bg-fuchsia-500/[0.06] px-3 py-1.5 text-xs leading-relaxed text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fuchsia-600" aria-hidden="true" />
               <span>{lecturerBlurb}</span>
             </p>
           )}
@@ -469,22 +569,39 @@ function AuthShell({ variant }: { variant: Variant }) {
       )}
 
       {/* Social login */}
-      <div className="mt-6 grid grid-cols-1 gap-2.5 xs:grid-cols-2">
-        <SocialLoginButton
-          provider="google"
-          onClick={() => triggerGoogleLogin()}
-          loading={socialLoading === 'google'}
-          disabled={loading || socialLoading !== null}
-        />
+      <div className="mt-4 grid grid-cols-2 gap-2.5">
+        {googleOAuthConfigured ? (
+          <GoogleOAuthLoginButton
+            onSuccess={handleGoogleTokenLogin}
+            onError={() => setErrors({ form: 'Đăng nhập Google đã bị hủy hoặc thất bại.' })}
+            loading={socialLoading === 'google'}
+            disabled={loading || socialLoading !== null}
+          />
+        ) : (
+          <SocialLoginButton provider="google" disabled loading={socialLoading === 'google'} />
+        )}
         <SocialLoginButton
           provider="facebook"
           onClick={handleFacebookClick}
           loading={socialLoading === 'facebook'}
-          disabled={loading || socialLoading !== null}
+          disabled={facebookLoginDisabled}
         />
       </div>
+      {facebookSdkStatusMessage && (
+        <p role="status" className="mt-2 text-center text-xs text-muted-foreground">
+          {facebookSdkStatusMessage}
+        </p>
+      )}
+      {unavailableOAuthProviders.length > 0 && (
+        <p role="status" className="mt-2 text-center text-xs text-muted-foreground">
+          {oauthProviderConfig.status === 'unavailable'
+            ? 'Không kiểm tra được cấu hình đăng nhập xã hội với máy chủ.'
+            : `${unavailableOAuthProviders.join(' và ')} chưa được cấu hình khớp giữa giao diện và máy chủ.`}{' '}
+          Bạn vẫn có thể tiếp tục bằng email và mật khẩu.
+        </p>
+      )}
 
-      <div className="relative my-5 flex items-center justify-center" aria-hidden="true">
+      <div className="relative my-3.5 flex items-center justify-center" aria-hidden="true">
         <div className="absolute inset-0 flex items-center">
           <div className="w-full border-t border-border" />
         </div>
@@ -493,7 +610,7 @@ function AuthShell({ variant }: { variant: Variant }) {
         </span>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="grid gap-4">
+      <form onSubmit={handleSubmit} noValidate className="grid gap-3">
         {errors.form && (
           <div
             className="rounded-xl border border-destructive/25 bg-destructive/[0.07] px-3.5 py-2.5 text-sm font-medium text-destructive"
@@ -601,7 +718,7 @@ function AuthShell({ variant }: { variant: Variant }) {
               prefixIcon={<Mail className="h-4 w-4" aria-hidden="true" />}
             />
 
-            <div className="grid gap-2">
+            <div className="grid gap-3">
               <AuthInput
                 name="password"
                 label="Mật khẩu"
@@ -614,23 +731,23 @@ function AuthShell({ variant }: { variant: Variant }) {
                 autoComplete={isRegister ? 'new-password' : 'current-password'}
                 prefixIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
               />
-              {isRegister && <PasswordStrength password={password} />}
-            </div>
+              {isRegister && password.length > 0 && <PasswordStrength password={password} />}
 
-            {isRegister && (
-              <AuthInput
-                name="confirmPassword"
-                label="Xác nhận mật khẩu"
-                type="password"
-                placeholder="Nhập lại mật khẩu"
-                value={confirmPassword}
-                onChange={setConfirmPassword}
-                error={errors.confirmPassword}
-                required
-                autoComplete="new-password"
-                prefixIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
-              />
-            )}
+              {isRegister && (
+                <AuthInput
+                  name="confirmPassword"
+                  label="Xác nhận mật khẩu"
+                  type="password"
+                  placeholder="Nhập lại mật khẩu"
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  error={errors.confirmPassword}
+                  required
+                  autoComplete="new-password"
+                  prefixIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
+                />
+              )}
+            </div>
           </>
         )}
 
@@ -692,10 +809,7 @@ function AuthShell({ variant }: { variant: Variant }) {
             loading={loading}
             size="lg"
             fullWidth
-            className={cn(
-              'font-semibold',
-              !isStudent && 'bg-purple-600 text-white hover:bg-purple-700 focus-visible:ring-purple-500'
-            )}
+            className="font-semibold bg-gradient-to-r from-primary via-fuchsia-600 to-accent text-white shadow-md shadow-primary/20 hover:opacity-95"
             iconRight={!loading ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : undefined}
           >
             {loading ? 'Đang xác thực…' : ctaLabel}
@@ -704,7 +818,7 @@ function AuthShell({ variant }: { variant: Variant }) {
       </form>
 
       {/* Toggle link — giữ ?role= để không rớt vai trò khi chuyển trang */}
-      <div className="mt-6 flex min-h-[44px] items-center justify-center gap-1.5 text-sm text-muted-foreground">
+      <div className="mt-4 flex items-center justify-center gap-1.5 text-sm text-muted-foreground">
         <span>{content.alt}</span>
         <Link
           className="font-semibold text-primary transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -718,9 +832,11 @@ function AuthShell({ variant }: { variant: Variant }) {
 }
 
 export function LoginPage() {
-  return <AuthShell variant="login" />
+  const page = <AuthShell variant="login" />
+  return googleClientId ? <GoogleOAuthProvider clientId={googleClientId}>{page}</GoogleOAuthProvider> : page
 }
 
 export function RegisterPage() {
-  return <AuthShell variant="register" />
+  const page = <AuthShell variant="register" />
+  return googleClientId ? <GoogleOAuthProvider clientId={googleClientId}>{page}</GoogleOAuthProvider> : page
 }

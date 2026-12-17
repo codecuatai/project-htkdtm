@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import RedisCache
 from app.dependencies.db import get_db
 from app.repositories.course_repo import CourseRepository
 from app.repositories.enrollment_repo import EnrollmentRepository
@@ -38,11 +39,13 @@ async def vnpay_return(
     enrollment_service = EnrollmentService(enrollment_repo, payment_repo, course_repo)
 
     payment_status = "completed" if result["is_success"] else "failed"
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     if not payment or payment.payment_method != "vnpay" or int(result["amount"]) != payment.amount_vnd:
         logger.warning("VNPay callback order/amount mismatch for txn %s", transaction_id)
         raise HTTPException(status_code=400, detail="Payment order mismatch")
     enrollment, _ = await enrollment_service.confirm_payment(transaction_id, payment_status)
+    await RedisCache().delete(f"cache:enrollments:{payment.student_id}")
+    await RedisCache().delete_pattern("cache:courses:*")
 
     if not enrollment:
         logger.error(f"VNPay: enrollment not found for txn {transaction_id}")
@@ -54,8 +57,7 @@ async def vnpay_return(
     }
 
 
-@router.api_route("/vnpay/ipn", methods=["GET", "POST"])
-async def vnpay_ipn(
+async def _handle_vnpay_ipn(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
@@ -84,7 +86,7 @@ async def vnpay_ipn(
     course_repo = CourseRepository(db)
 
     # Check if transaction exists
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     if not payment:
         logger.warning(f"VNPay IPN: transaction {transaction_id} not found")
         return {"RspCode": "01", "Message": "Order not found"}
@@ -104,12 +106,23 @@ async def vnpay_ipn(
     enrollment_service = EnrollmentService(enrollment_repo, payment_repo, course_repo)
     payment_status = "completed" if result["is_success"] else "failed"
     await enrollment_service.confirm_payment(transaction_id, payment_status)
+    await RedisCache().delete(f"cache:enrollments:{payment.student_id}")
+    await RedisCache().delete_pattern("cache:courses:*")
 
     return {"RspCode": "00", "Message": "Confirm success"}
 
 
-@router.api_route("/momo/return", methods=["GET", "POST"])
-async def momo_return(
+@router.get("/vnpay/ipn", operation_id="vnpay_ipn_get")
+async def vnpay_ipn_get(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_vnpay_ipn(request, db)
+
+
+@router.post("/vnpay/ipn", operation_id="vnpay_ipn_post")
+async def vnpay_ipn_post(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_vnpay_ipn(request, db)
+
+
+async def _handle_momo_return(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
@@ -136,7 +149,7 @@ async def momo_return(
     enrollment_service = EnrollmentService(enrollment_repo, payment_repo, course_repo)
 
     payment_status = "completed" if result["is_success"] else "failed"
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     try:
         callback_amount = int(result.get("amount", 0))
     except (TypeError, ValueError):
@@ -151,6 +164,16 @@ async def momo_return(
         "message": result["message"],
         "transaction_id": transaction_id,
     }
+
+
+@router.get("/momo/return", operation_id="momo_return_get")
+async def momo_return_get(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_momo_return(request, db)
+
+
+@router.post("/momo/return", operation_id="momo_return_post")
+async def momo_return_post(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _handle_momo_return(request, db)
 
 
 @router.post("/momo/ipn")
@@ -183,7 +206,7 @@ async def momo_ipn(
     course_repo = CourseRepository(db)
 
     # Check if transaction exists
-    payment = await payment_repo.get_by_transaction_id(transaction_id)
+    payment = await payment_repo.get_by_transaction_id(transaction_id, for_update=True)
     if not payment:
         logger.warning(f"MoMo IPN: transaction {transaction_id} not found")
         return {"resultCode": 1001, "message": "Order not found"}

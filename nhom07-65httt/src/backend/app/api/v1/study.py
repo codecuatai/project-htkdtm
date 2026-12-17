@@ -336,6 +336,7 @@ async def generate_flashcards(
         document_id=flashcard.document_id,
         items=[],
         created_at=datetime.now(timezone.utc),
+        generation_status="processing",
     )
 
 
@@ -390,12 +391,24 @@ async def get_flashcard(
         )
         for item in flashcard.items
     ]
+    generation_status = "ready" if items else "processing"
+    error = None
+    if not items:
+        from celery.result import AsyncResult
+        from app.core.celery import celery_app
+
+        task = AsyncResult(str(flashcard.id), app=celery_app)
+        if task.state == "FAILURE" or (task.state == "SUCCESS" and not items):
+            generation_status = "failed"
+            error = "Không thể tạo thẻ. Hãy kiểm tra khóa Gemini API trong Quản trị → Khóa API & AI rồi thử lại."
     return FlashcardResponse(
         id=flashcard.id,
         set_name=flashcard.set_name,
         document_id=flashcard.document_id,
         items=items,
         created_at=flashcard.created_at,
+        generation_status=generation_status,
+        error=error,
     )
 
 

@@ -1,3 +1,6 @@
+'use client'
+
+import { useState } from 'react'
 import { cn } from '../../utils/cn'
 
 interface AvatarProps {
@@ -24,23 +27,30 @@ const statusColors = {
 }
 
 export function Avatar({ src, alt, size = 'md', fallback = '?', status = null, className = '' }: AvatarProps) {
+  const normalizedSrc = src?.trim() || null
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const imageSrc = normalizedSrc && normalizedSrc !== failedSrc ? normalizedSrc : null
   const baseClasses = cn(
-    'relative inline-flex items-center justify-center rounded-full overflow-hidden font-semibold text-primary-foreground bg-gradient-to-br from-primary to-accent shrink-0',
+    'relative inline-flex items-center justify-center rounded-full overflow-visible font-semibold text-primary-foreground bg-gradient-to-br from-primary to-accent shrink-0',
     sizes[size],
     className
   )
 
   return (
     <span className={baseClasses}>
-      {src ? (
-        <img src={src} alt={alt} className="h-full w-full object-cover" />
-      ) : (
-        <span className="select-none">{fallback}</span>
-      )}
+      <span className="select-none">{fallback}</span>
+      {imageSrc ? (
+        <img
+          src={imageSrc}
+          alt={alt ?? ''}
+          className="absolute inset-0 h-full w-full rounded-full object-cover"
+          onError={() => setFailedSrc(imageSrc)}
+        />
+      ) : null}
       {status && (
         <span
           className={cn(
-            'absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-surface-elevated',
+            'absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-surface-elevated shadow-sm',
             statusColors[status]
           )}
         />

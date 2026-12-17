@@ -15,7 +15,11 @@ import {
   Sparkles,
   Bot,
   Menu,
-  User as UserIcon
+  User as UserIcon,
+  ClipboardCheck,
+  Database,
+  BarChart3,
+  ScrollText,
 } from 'lucide-react'
 import { useAppStore } from '../stores/appStore'
 import { Avatar } from '../components/ui/Avatar'
@@ -29,10 +33,14 @@ import { Dropdown } from '../components/ui/Dropdown'
 
 const adminNavItems = [
   { id: 'dashboard', label: 'Bảng điều khiển', icon: Home, path: '/app/admin' },
+  { id: 'approvals', label: 'Duyệt khóa nội bộ', icon: ClipboardCheck, path: '/app/admin/approvals' },
+  { id: 'datasets', label: 'Quản trị Dataset', icon: Database, path: '/app/admin/datasets' },
+  { id: 'bi', label: 'BI Analytics', icon: BarChart3, path: '/app/admin/bi' },
   { id: 'users', label: 'Người dùng', icon: Users, path: '/app/admin/users' },
   { id: 'courses', label: 'Khóa học', icon: BookOpen, path: '/app/admin/courses' },
   { id: 'categories', label: 'Danh mục', icon: Layers, path: '/app/admin/categories' },
   { id: 'ai-keys', label: 'Khóa API & AI', icon: Bot, path: '/app/admin/ai-keys' },
+  { id: 'audit-logs', label: 'Nhật ký hệ thống', icon: ScrollText, path: '/app/admin/audit-logs' },
   { id: 'settings', label: 'Cài đặt hệ thống', icon: Settings, path: '/app/admin/settings' },
 ]
 
@@ -78,7 +86,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     <div className="flex h-full flex-col gap-4 font-body">
       {/* Profile Card */}
       <div className="flex items-center gap-3 p-3 rounded-xl border border-border bg-muted/20">
-        <Avatar fallback={user.initials} size="md" status="online" />
+        <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="md" status="online" />
         <div className="flex-1 min-w-0 text-left">
           <p className="text-sm font-semibold text-foreground truncate">{user.name}</p>
           <p className="text-xs text-muted-foreground font-medium capitalize">{user.role}</p>
@@ -86,8 +94,8 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       </div>
 
       {/* Admin Mode Badge */}
-      <div className="flex items-center gap-2 mx-1 px-3 py-2 rounded-lg bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 border border-indigo-500/20">
-        <ShieldCheck className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+      <div className="flex items-center gap-2 mx-1 px-3 py-2 rounded-lg bg-fuchsia-500/10 text-fuchsia-500 dark:text-fuchsia-400 border border-fuchsia-500/20">
+        <ShieldCheck className="h-4 w-4 text-fuchsia-500 dark:text-fuchsia-400" />
         <span className="text-xs font-semibold">Chế độ quản trị</span>
       </div>
 
@@ -167,7 +175,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           "flex items-center gap-3 p-4 border-b border-border bg-muted/20",
           isCollapsed ? "justify-center px-2" : "px-4"
         )}>
-          <Avatar fallback={user.initials} size={isCollapsed ? "sm" : "md"} status="online" />
+          <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size={isCollapsed ? "sm" : "md"} status="online" />
           {!isCollapsed && (
             <div className="flex-1 min-w-0 animate-fade-in text-left">
               <p className="text-sm font-semibold text-foreground truncate">{user.name}</p>
@@ -178,13 +186,13 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
         {/* Admin Badge */}
         {!isCollapsed ? (
-          <div className="flex items-center gap-2 mx-3 my-3 px-3 py-2 rounded-lg bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 border border-indigo-500/20 animate-fade-in">
-            <ShieldCheck className="h-4 w-4 text-indigo-500 dark:text-indigo-400" />
+          <div className="flex items-center gap-2 mx-3 my-3 px-3 py-2 rounded-lg bg-fuchsia-500/10 text-fuchsia-500 dark:text-fuchsia-400 border border-fuchsia-500/20 animate-fade-in">
+            <ShieldCheck className="h-4 w-4 text-fuchsia-500 dark:text-fuchsia-400" />
             <span className="text-xs font-semibold">Chế độ quản trị</span>
           </div>
         ) : (
           <div className="flex justify-center my-3">
-            <ShieldCheck className="h-4 w-4 text-indigo-500" />
+            <ShieldCheck className="h-4 w-4 text-fuchsia-500" />
           </div>
         )}
 
@@ -274,7 +282,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
             {/* Breadcrumbs */}
             <div className="flex items-center gap-1.5 sm:gap-2 truncate">
-              <span className="text-3xs sm:text-2xs font-semibold px-2 py-0.5 rounded-full border border-indigo-500/20 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 shrink-0">
+              <span className="text-3xs sm:text-2xs font-semibold px-2 py-0.5 rounded-full border border-fuchsia-500/20 bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400 shrink-0">
                 Admin
               </span>
               <span className="text-muted-foreground/30 text-xs">/</span>
@@ -310,7 +318,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                   className="flex items-center gap-2 rounded-md p-1 pr-1.5 sm:pr-2 hover:bg-muted transition"
                   aria-label="User menu"
                 >
-                  <Avatar fallback={user.initials} size="sm" />
+                  <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="sm" />
                   <span className="hidden md:block text-sm font-medium text-foreground">
                     {user.name.split(' ')[0]}
                   </span>

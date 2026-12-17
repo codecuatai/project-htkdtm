@@ -35,13 +35,73 @@ let accessToken: string | null = null
 
 export const setAccessToken = (token: string | null) => {
   accessToken = token
+  if (typeof window !== 'undefined') {
+    try {
+      if (token) window.sessionStorage.setItem('lh_has_session', '1')
+      else window.sessionStorage.removeItem('lh_has_session')
+    } catch {
+      // ignore storage errors
+    }
+  }
 }
 
 export const getAccessToken = () => accessToken
 
 export const clearAccessToken = () => {
   accessToken = null
+  clearGetCache()
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem('lh_has_session')
+    } catch {
+      // ignore storage errors
+    }
+  }
 }
+
+// Lightweight in-memory GET cache (30s TTL) + in-flight deduplication for read-heavy endpoints.
+// Automatically invalidated on any mutating request (POST/PUT/PATCH/DELETE) or logout.
+const GET_CACHE_TTL_MS = 30_000
+const CACHEABLE_GET_PREFIXES = ['/categories', '/courses', '/admin/health', '/admin/ai-settings', '/student/profile']
+const getResponseCache = new Map<string, { expiresAt: number; response: unknown }>()
+const inFlightGets = new Map<string, Promise<unknown>>()
+
+export const clearGetCache = () => {
+  getResponseCache.clear()
+  inFlightGets.clear()
+}
+
+const isCacheableGetUrl = (url: string) =>
+  CACHEABLE_GET_PREFIXES.some((prefix) => url === prefix || url.startsWith(`${prefix}?`) || url.startsWith(`${prefix}/`))
+
+const rawApiGet = api.get.bind(api)
+api.get = (async <T = unknown, R = import('axios').AxiosResponse<T>, D = unknown>(
+  url: string,
+  config?: import('axios').AxiosRequestConfig<D>,
+): Promise<R> => {
+  if (typeof window === 'undefined' || !isCacheableGetUrl(url) || config?.responseType === 'blob') {
+    return rawApiGet(url, config) as Promise<R>
+  }
+  const cacheKey = `${accessToken ? 'auth' : 'anon'}:${url}:${JSON.stringify(config?.params ?? {})}`
+  const cached = getResponseCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.response as R
+  }
+  const existing = inFlightGets.get(cacheKey)
+  if (existing) {
+    return existing as Promise<R>
+  }
+  const promise = (rawApiGet(url, config) as Promise<R>)
+    .then((res) => {
+      getResponseCache.set(cacheKey, { expiresAt: Date.now() + GET_CACHE_TTL_MS, response: res })
+      return res
+    })
+    .finally(() => {
+      inFlightGets.delete(cacheKey)
+    })
+  inFlightGets.set(cacheKey, promise)
+  return promise
+}) as typeof api.get
 
 
 let isRefreshing = false
@@ -88,7 +148,13 @@ api.interceptors.request.use((config) => {
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = (response.config?.method || 'get').toLowerCase()
+    if (method !== 'get' && method !== 'head' && method !== 'options') {
+      clearGetCache()
+    }
+    return response
+  },
   async (error) => {
     const originalRequest = error.config
     const requestUrl = originalRequest?.url || ''

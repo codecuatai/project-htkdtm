@@ -12,6 +12,7 @@ from app.dependencies.course_auth import get_course_or_404, verify_course_access
 from app.models import Section
 from app.models.user import User
 from app.schemas.course_content import (
+    LessonResponse,
     ReorderSections,
     SectionCreate,
     SectionResponse,
@@ -39,6 +40,55 @@ async def list_sections(
     )
     sections = result.scalars().all()
     return sections
+
+
+@router.get("/preview", response_model=List[SectionWithLessons])
+async def preview_sections(
+    course_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    """Return syllabus outline (titles/metadata only, no paid lesson content or video URLs)."""
+    course = await get_course_or_404(db, course_id)
+    if course.status != "published":
+        return []
+    result = await db.execute(
+        select(Section)
+        .where(Section.course_id == course_id)
+        .options(selectinload(Section.lessons))
+        .order_by(Section.order_index)
+    )
+    sections = result.scalars().all()
+    return [
+        SectionWithLessons(
+            id=sec.id,
+            course_id=sec.course_id,
+            title=sec.title,
+            description=sec.description,
+            order_index=sec.order_index,
+            created_at=sec.created_at,
+            updated_at=sec.updated_at,
+            lessons=[
+                LessonResponse(
+                    id=lesson.id,
+                    section_id=lesson.section_id,
+                    title=lesson.title,
+                    description=lesson.description,
+                    type=lesson.type,
+                    video_url=None,
+                    video_duration=lesson.video_duration,
+                    content=None,
+                    order_index=lesson.order_index,
+                    is_preview=lesson.is_preview,
+                    is_active=lesson.is_active,
+                    created_at=lesson.created_at,
+                    updated_at=lesson.updated_at,
+                )
+                for lesson in sorted(sec.lessons, key=lambda item: item.order_index)
+                if lesson.is_active
+            ],
+        )
+        for sec in sections
+    ]
 
 
 @router.post("", response_model=SectionResponse, status_code=status.HTTP_201_CREATED)

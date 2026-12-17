@@ -1,5 +1,8 @@
+import asyncio
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urljoin, urlsplit
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -19,11 +22,128 @@ from app.services.email_service import EmailService
 RESET_TOKEN_EXPIRE_MINUTES = 30
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCKOUT_MINUTES = 15
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
+AVATAR_CONTENT_TYPES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
+
+
+def _is_trusted_avatar_host(host: str | None) -> bool:
+    if not host:
+        return False
+    host = host.lower().rstrip(".")
+    return (
+        host == "googleusercontent.com"
+        or host.endswith(".googleusercontent.com")
+        or host == "fbcdn.net"
+        or host.endswith(".fbcdn.net")
+        or host == "fbsbx.com"
+        or host.endswith(".fbsbx.com")
+        or host == "graph.facebook.com"
+    )
+
+
+def _image_content_type(data: bytes) -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 class AuthService:
     def __init__(self, repo: UserRepository):
         self.repo = repo
+
+    async def _cache_oauth_avatar(self, user: User, source_url: str | None) -> User:
+        """Copy a provider avatar to our object storage and return a stable URL.
+
+        Google and Meta can return signed or expiring URLs. Storing a local
+        object makes the image stable and avoids exposing provider URLs to every
+        frontend view.
+        """
+        if not source_url:
+            return user
+
+        from app.clients.minio_client import MinioClient
+
+        try:
+            import httpx
+
+            current_url = source_url
+            content: bytes | None = None
+            media_type: str | None = None
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+                for _ in range(5):
+                    parsed = urlsplit(current_url)
+                    if parsed.scheme != "https" or not _is_trusted_avatar_host(parsed.hostname):
+                        raise ValueError("OAuth avatar URL is not from a trusted provider")
+
+                    async with client.stream("GET", current_url, headers={"Accept": "image/*"}) as response:
+                        if response.is_redirect:
+                            location = response.headers.get("location")
+                            if not location:
+                                raise ValueError("OAuth avatar redirect has no destination")
+                            current_url = urljoin(current_url, location)
+                            continue
+
+                        response.raise_for_status()
+                        declared_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                        if declared_type not in AVATAR_CONTENT_TYPES:
+                            raise ValueError("OAuth provider did not return a supported image")
+                        content_length = response.headers.get("content-length")
+                        if content_length and int(content_length) > MAX_AVATAR_BYTES:
+                            raise ValueError("OAuth avatar exceeds the size limit")
+
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for chunk in response.aiter_bytes():
+                            total += len(chunk)
+                            if total > MAX_AVATAR_BYTES:
+                                raise ValueError("OAuth avatar exceeds the size limit")
+                            chunks.append(chunk)
+                        content = b"".join(chunks)
+                        media_type = _image_content_type(content)
+                        if not media_type or media_type != declared_type:
+                            raise ValueError("OAuth avatar content is not a valid image")
+                        break
+                else:
+                    raise ValueError("Too many OAuth avatar redirects")
+
+            if not content or not media_type:
+                raise ValueError("OAuth provider returned an empty avatar")
+
+            extension = AVATAR_CONTENT_TYPES[media_type]
+            storage_key = f"avatars/{user.id}.{extension}"
+
+            def upload_avatar() -> None:
+                MinioClient().upload_file(content, storage_key, media_type)
+
+            await asyncio.to_thread(upload_avatar)
+
+            stable_url = f"/api/v1/auth/avatars/{user.id}.{extension}"
+            if user.avatar_url != stable_url:
+                user.avatar_url = stable_url
+                user = await self.repo.update(user)
+                from app.core.cache import RedisCache
+
+                await RedisCache().delete(RedisCache.cache_key_profile(user.id))
+            return user
+        except Exception:
+            logging.exception("Could not cache OAuth avatar for user %s", user.id)
+            # Do not keep an expired provider URL that will render as a broken
+            # image. A later OAuth login will retry the download.
+            if user.avatar_url and not user.avatar_url.startswith("/api/v1/auth/avatars/"):
+                user.avatar_url = None
+                user = await self.repo.update(user)
+            return user
 
     async def register(self, email: str, password: str, full_name: str | None, role: str = "student") -> User:
         if role not in ("student", "lecturer"):
@@ -109,7 +229,7 @@ class AuthService:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
         return user
 
-    async def google_login(self, token_str: str) -> User:
+    async def google_login(self, token_str: str, requested_role: str = "student") -> User:
         import httpx
 
         from app.core.config import settings
@@ -178,15 +298,18 @@ class AuthService:
             oauth_provider="google",
             google_id=google_id,
             full_name=full_name,
-            avatar_url=avatar_url,
+            avatar_url=None,
+            requested_role=requested_role,
         )
+        user = await self._cache_oauth_avatar(user, avatar_url)
 
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")
         return user
 
-    async def facebook_login(self, access_token: str) -> User:
+    async def facebook_login(self, access_token: str, requested_role: str = "student") -> User:
         import httpx
+        import logging
 
         if not settings.FACEBOOK_APP_ID or not settings.FACEBOOK_APP_SECRET:
             raise HTTPException(
@@ -197,7 +320,7 @@ class AuthService:
         try:
             async with httpx.AsyncClient() as client:
                 debug_resp = await client.get(
-                    "https://graph.facebook.com/debug_token",
+                    f"https://graph.facebook.com/{settings.FACEBOOK_GRAPH_API_VERSION}/debug_token",
                     params={
                         "input_token": access_token,
                         "access_token": f"{settings.FACEBOOK_APP_ID}|{settings.FACEBOOK_APP_SECRET}",
@@ -206,38 +329,72 @@ class AuthService:
                 )
                 debug_data = debug_resp.json() if debug_resp.status_code == 200 else {}
                 token_data = debug_data.get("data", {})
+                debug_error = debug_data.get("error", {})
+                if debug_resp.status_code != 200 or debug_error:
+                    logging.warning(
+                        "Facebook token debug failed: status=%s code=%s message=%s",
+                        debug_resp.status_code,
+                        debug_error.get("code"),
+                        debug_error.get("message", ""),
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            "Meta không xác thực được token. Hãy kiểm tra FACEBOOK_APP_ID "
+                            "và FACEBOOK_APP_SECRET có thuộc cùng một ứng dụng Meta."
+                        ),
+                    )
                 if (
                     not token_data.get("is_valid")
                     or str(token_data.get("app_id")) != str(settings.FACEBOOK_APP_ID)
                 ):
+                    logging.warning(
+                        "Facebook token rejected: valid=%s token_app_id_matches=%s",
+                        bool(token_data.get("is_valid")),
+                        str(token_data.get("app_id")) == str(settings.FACEBOOK_APP_ID),
+                    )
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid Facebook access token",
+                        detail=(
+                            "Token Facebook không hợp lệ, đã hết hạn hoặc được cấp cho ứng dụng khác. "
+                            "Đăng xuất Facebook rồi thử lại; đồng thời kiểm tra App ID/Secret trong .env."
+                        ),
                     )
 
                 resp = await client.get(
-                    "https://graph.facebook.com/me",
+                    f"https://graph.facebook.com/{settings.FACEBOOK_GRAPH_API_VERSION}/me",
                     params={
-                        "fields": "id,name,email,picture.type(large)",
+                        # The client requests only public_profile. Email is optional
+                        # and may be absent when the user has not granted that scope.
+                        "fields": "id,name,picture.type(large)",
                         "access_token": access_token
                     },
                     timeout=10.0
                 )
                 if resp.status_code != 200:
+                    graph_error = resp.json().get("error", {})
+                    logging.warning(
+                        "Facebook /me failed: status=%s code=%s message=%s",
+                        resp.status_code,
+                        graph_error.get("code"),
+                        graph_error.get("message", ""),
+                    )
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid Facebook access token"
+                        detail=(
+                            "Facebook từ chối token đăng nhập. Hãy đăng xuất Facebook, thử lại; "
+                            "nếu còn lỗi, kiểm tra App ID và App Secret của cùng ứng dụng Meta."
+                        )
                     )
                 fb_data = resp.json()
                 if str(fb_data.get("id")) != str(token_data.get("user_id")):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Invalid Facebook access token",
+                        detail="Thông tin người dùng Facebook không khớp với token đăng nhập.",
                     )
         except HTTPException:
             raise
         except Exception as e:
-            import logging
             logging.error(f"Facebook Graph API request failed: {e}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -245,10 +402,9 @@ class AuthService:
             )
 
         facebook_id = fb_data.get("id")
-        email = fb_data.get("email")
-        # If email is missing (e.g. registered with phone number on Facebook), fallback to pseudo email
-        if not email:
-            email = f"fb_{facebook_id}@facebook.user"
+        # Requesting only public_profile avoids requiring the optional email
+        # permission. Use a stable internal placeholder when Meta omits email.
+        email = fb_data.get("email") or f"fb_{facebook_id}@facebook.user"
 
         full_name = fb_data.get("name")
         avatar_url = None
@@ -261,8 +417,10 @@ class AuthService:
             oauth_provider="facebook",
             facebook_id=facebook_id,
             full_name=full_name,
-            avatar_url=avatar_url,
+            avatar_url=None,
+            requested_role=requested_role,
         )
+        user = await self._cache_oauth_avatar(user, avatar_url)
 
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User inactive")

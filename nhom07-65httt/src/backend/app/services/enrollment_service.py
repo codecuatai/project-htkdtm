@@ -29,19 +29,33 @@ class EnrollmentService:
         transaction_id: str,
         amount_vnd: int
     ) -> tuple[Enrollment, Payment]:
-        enrollment = Enrollment(
-            student_id=student_id,
-            course_id=course_id,
-            payment_amount_vnd=amount_vnd,
-            payment_status="pending",
-            payment_method=payment_method,
-            transaction_id=transaction_id,
-            # Paid enrollments remain pending until a verified gateway
-            # callback confirms the payment. Free enrollments are confirmed
-            # immediately by the caller.
-            status="active" if amount_vnd == 0 else "pending"
-        )
-        enrollment = await self.enrollment_repo.create(enrollment)
+        existing = None
+        if hasattr(self.enrollment_repo, "get_by_student_and_course"):
+            existing = await self.enrollment_repo.get_by_student_and_course(student_id, course_id)
+
+        if existing is not None:
+            existing.payment_amount_vnd = amount_vnd
+            existing.payment_status = "pending"
+            existing.payment_method = payment_method
+            existing.transaction_id = transaction_id
+            existing.status = "active" if amount_vnd == 0 else "pending"
+            await self.enrollment_repo.db.commit()
+            await self.enrollment_repo.db.refresh(existing)
+            enrollment = existing
+        else:
+            enrollment = Enrollment(
+                student_id=student_id,
+                course_id=course_id,
+                payment_amount_vnd=amount_vnd,
+                payment_status="pending",
+                payment_method=payment_method,
+                transaction_id=transaction_id,
+                # Paid enrollments remain pending until a verified gateway
+                # callback confirms the payment. Free enrollments are confirmed
+                # immediately by the caller.
+                status="active" if amount_vnd == 0 else "pending"
+            )
+            enrollment = await self.enrollment_repo.create(enrollment)
 
         payment = Payment(
             student_id=student_id,
@@ -64,7 +78,7 @@ class EnrollmentService:
         if payment_status not in {"completed", "failed"}:
             raise ValueError("Unsupported payment status")
 
-        payment = await self.payment_repo.get_by_transaction_id(transaction_id)
+        payment = await self.payment_repo.get_by_transaction_id(transaction_id, for_update=True)
 
         if not payment:
             return None, None
@@ -72,10 +86,10 @@ class EnrollmentService:
         # Payment states are terminal. This prevents a delayed/replayed failed
         # callback from revoking access after a verified successful payment,
         # and prevents a later callback from resurrecting a failed order.
-        if payment.payment_status == "completed":
+        if payment.payment_status in {"completed", "paid"}:
             enrollment = await self.enrollment_repo.get_by_id(payment.enrollment_id) if payment.enrollment_id else None
             return enrollment, payment
-        if payment.payment_status == "failed":
+        if payment.payment_status in {"failed", "refunded"}:
             return None, payment
 
         paid_at = datetime.now(timezone.utc).replace(tzinfo=None) if payment_status == "completed" else None

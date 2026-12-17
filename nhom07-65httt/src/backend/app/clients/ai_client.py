@@ -165,4 +165,21 @@ class AiClient:
         except Exception:
             return {"keys": []}
 
+    async def rank_recommendations(
+        self, payload: dict[str, Any], timeout: float = 5.0
+    ) -> dict[str, Any] | None:
+        """Request ranked recommendations (M0/M1/M2) from AI service with safe fallback."""
+        headers = {"X-Internal-API-Key": settings.INTERNAL_API_KEY}
+        try:
+            response = await self.client.post(
+                "/recommendations/rank",
+                json=payload,
+                headers=headers,
+                timeout=timeout,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception:
+            return None
+
 

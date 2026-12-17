@@ -50,7 +50,7 @@ def upsert_chunks(chunks: list[dict]) -> None:
             id=chunk["id"],
             vector=chunk["vector"],
             payload={
-                "document_id": chunk["document_id"],
+                "document_id": chunk.get("document_id"),
                 "user_id": chunk.get("user_id"),
                 "chunk_index": chunk["chunk_index"],
                 "text": chunk["text"],
@@ -72,6 +72,7 @@ def search_similar(
     document_id: str | None = None,
     course_id: str | None = None,
     lesson_id: str | None = None,
+    lesson_ids: list[str] | None = None,
     material_id: str | None = None,
     material_ids: list[str] | None = None,
     source_type: str | None = None,
@@ -86,6 +87,8 @@ def search_similar(
         conditions.append(FieldCondition(key="course_id", match=MatchValue(value=course_id)))
     if lesson_id:
         conditions.append(FieldCondition(key="lesson_id", match=MatchValue(value=lesson_id)))
+    if lesson_ids:
+        conditions.append(FieldCondition(key="lesson_id", match=MatchAny(any=lesson_ids)))
     if material_id:
         conditions.append(FieldCondition(key="material_id", match=MatchValue(value=material_id)))
     if material_ids:

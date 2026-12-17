@@ -8,11 +8,14 @@ os.environ["DEBUG"] = "True"
 os.environ["SECRET_KEY"] = "mock_secret_key_for_testing_purposes_only_12345"
 os.environ["INTERNAL_API_KEY"] = "mock_internal_api_key_for_testing_purposes_only_12345"
 
-from app.main import app
+try:
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
 
-
-@pytest.fixture
-async def client():
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+    @pytest.fixture
+    async def client():
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
+except ImportError:
+    pass

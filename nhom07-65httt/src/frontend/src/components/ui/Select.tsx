@@ -1,5 +1,4 @@
 import { type ReactNode, type SelectHTMLAttributes } from 'react'
-import { ChevronDown } from 'lucide-react'
 import { cn } from '../../utils/cn'
 
 interface SelectOption {
@@ -23,6 +22,7 @@ export function Select({
   error,
   disabled,
   className = '',
+  style,
   ...rest
 }: SelectProps) {
   return (
@@ -33,12 +33,13 @@ export function Select({
           onChange={(e) => onChange?.(e.target.value)}
           disabled={disabled}
           className={cn(
-            'h-9 w-full appearance-none rounded-lg border border-input bg-surface-elevated px-3 pr-9 text-sm text-foreground',
+            'h-9 w-full rounded-lg border border-input bg-surface-elevated px-3 text-sm text-foreground',
             'transition focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none',
             'disabled:opacity-50 disabled:cursor-not-allowed',
             error && 'border-destructive focus:border-destructive focus:ring-destructive/20',
             className
           )}
+          style={style}
           {...rest}
         >
           {placeholder && (
@@ -52,7 +53,6 @@ export function Select({
             </option>
           ))}
         </select>
-        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>

@@ -11,6 +11,7 @@
 
 | Phương thức | Đường dẫn | Yêu cầu xác thực | Mô tả |
 |---|---|---|---|
+| `GET` | `/api/v1/auth/providers` | Không | Trả về các OAuth ID đã cấu hình và sẵn sàng xác thực ở backend |
 | `POST` | `/api/v1/auth/register` | Không | Đăng ký tài khoản mới kèm hạn mức lưu trữ khởi tạo tự động |
 | `POST` | `/api/v1/auth/login` | Không | Xác thực thông tin đăng nhập, nhận access token và refresh cookie |
 | `POST` | `/api/v1/auth/logout` | Bearer Token | Hủy phiên hiện tại và xóa cookie xác thực |
@@ -265,8 +266,20 @@ Hủy phiên đăng nhập hiện tại và xóa cookie refresh token.
 
 Đổi token truy cập của nền tảng mạng xã hội lấy cặp JWT của hệ thống.
 
+- **Kiểm tra cấu hình:** `GET /api/v1/auth/providers` chỉ trả `facebook_app_id` khi backend có cả App ID và App Secret. Frontend chỉ bật nút khi ID tại frontend khớp ID backend.
 - **Đường dẫn Google:** `POST /api/v1/auth/google`
 - **Đường dẫn Facebook:** `POST /api/v1/auth/facebook`
+
+`GET /api/v1/auth/providers` là endpoint công khai, chỉ trả public IDs; không bao giờ trả Facebook App Secret:
+
+```json
+{
+  "google_client_id": "123456789.apps.googleusercontent.com",
+  "facebook_app_id": null
+}
+```
+
+Giá trị `null` nghĩa là dịch vụ backend chưa được cấu hình cho provider đó. Frontend so sánh ID trong response với ID được nhúng khi build; nếu thiếu hoặc lệch ID, nút OAuth bị tắt còn email/password vẫn dùng được.
 
 #### Google Request Body
 

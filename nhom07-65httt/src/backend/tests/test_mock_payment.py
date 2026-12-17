@@ -34,8 +34,11 @@ def test_mock_payment_token_generation_and_verification():
 
 
 @pytest.mark.asyncio
-async def test_vnpay_and_momo_mock_url_fallback():
+async def test_vnpay_and_momo_mock_url_fallback(monkeypatch):
     """Verify VNPay and MoMo generate valid mock URLs containing method names when unconfigured."""
+    # Mock payments are opt-in so production never silently creates simulated checkouts.
+    monkeypatch.setattr("app.services.payment_gateway_service.settings.ENABLE_MOCK_PAYMENT", True)
+
     vnpay = VNPayService()
     vnpay.merchant_id = ""
     vnpay.hash_secret = ""
@@ -100,3 +103,41 @@ async def test_enrollment_service_confirm_payment_with_kwargs():
     # Calling with payment_status keyword argument MUST succeed without TypeError
     await service.confirm_payment(transaction_id=txn, payment_status="completed")
     payment_repo.update_status.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_mobile_qr_mock_confirm_rejects_bad_token_and_accepts_valid_token(monkeypatch):
+    """Verify _verify_mock_payment_request enforces HMAC signature for mobile QR confirmations."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from app.api.v1.payments import _verify_mock_payment_request
+    from app.core.config import settings
+    from app.models.payment import Payment
+    from app.services.payment_gateway_service import generate_mock_payment_token
+
+    monkeypatch.setattr(settings, "ENABLE_MOCK_PAYMENT", True)
+    txn = "mobile_qr_txn_001"
+    amount = 299000
+    valid_token = generate_mock_payment_token(txn, amount)
+    fake_payment = Payment(
+        student_id=uuid4(),
+        course_id=uuid4(),
+        enrollment_id=uuid4(),
+        amount_vnd=amount,
+        payment_method="momo",
+        transaction_id=txn,
+        payment_status="pending",
+    )
+
+    mock_repo = MagicMock()
+    mock_repo.get_by_transaction_id = AsyncMock(return_value=fake_payment)
+
+    with patch("app.api.v1.payments.PaymentRepository", return_value=mock_repo):
+        with pytest.raises(HTTPException) as exc_info:
+            await _verify_mock_payment_request(MagicMock(), txn, "forged_token")
+        assert exc_info.value.status_code == 400
+
+        _, verified = await _verify_mock_payment_request(MagicMock(), txn, valid_token)
+        assert verified.transaction_id == txn
+        assert verified.amount_vnd == amount

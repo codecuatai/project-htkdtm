@@ -8,6 +8,9 @@ import secrets
 from contextlib import asynccontextmanager
 
 import json as _json
+import logging
+import time
+import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.gzip import GZipMiddleware
@@ -35,6 +38,12 @@ from src.schemas.responses import (
     QuizGenerateResponse,
     QuizQuestion,
     TokenUsage,
+)
+from src.recommendations.api import (
+    RecommendationRequest,
+    RecommendationResponse,
+    failure_fallback,
+    rank_recommendations,
 )
 from src.workflows.graph import build_graph
 
@@ -78,6 +87,12 @@ async def lifespan(app: FastAPI):
             log.info("SentenceTransformer embedding model warmed up successfully")
         except Exception as exc:
             log.warning("Embedding model warmup deferred: %s", exc)
+        try:
+            from src.recommendations.api import warmup_recommendation_embeddings
+            warmup_recommendation_embeddings()
+            log.info("Recommendation embedding model warmed up successfully")
+        except Exception as exc:
+            log.warning("Recommendation embedding warmup deferred: %s", exc)
 
     threading.Thread(target=_warmup_embeddings, daemon=True).start()
 
@@ -96,7 +111,9 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 async def verify_internal_key(x_internal_api_key: str = Header(..., alias="X-Internal-API-Key")):
     """Verify the shared internal API key for service-to-service communication."""
-    if not secrets.compare_digest(x_internal_api_key, settings.INTERNAL_API_KEY):
+    if not settings.INTERNAL_API_KEY or not secrets.compare_digest(
+        x_internal_api_key, settings.INTERNAL_API_KEY
+    ):
         raise HTTPException(status_code=403, detail="Forbidden: Invalid Internal API Key")
     return x_internal_api_key
 
@@ -134,6 +151,94 @@ def health_check():
 @app.get("/ready")
 def readiness_check():
     return {"ready": True}
+
+
+@app.post("/recommendations/rank", response_model=RecommendationResponse)
+async def recommendation_rank(
+    payload: RecommendationRequest,
+    _=Depends(verify_internal_key),
+) -> RecommendationResponse:
+    """Rank approved course snapshots with M0, M1, or M2."""
+    started = time.perf_counter()
+    try:
+        response = await run_in_threadpool(rank_recommendations, payload)
+        trace_persisted = None
+        trace_url_configured = bool(
+            os.environ.get("RECOMMENDATION_TRACE_URL", "").strip()
+        )
+        if trace_url_configured and response.items and response._audit_trace is None:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "message": "Recommendation trace could not be built; no results returned",
+                    "processing_time_ms": round(
+                        (time.perf_counter() - started) * 1000,
+                        3,
+                    ),
+                },
+            )
+        if response._audit_trace is not None:
+            try:
+                trace_persisted = await _persist_recommendation_trace(
+                    response._audit_trace
+                )
+            except Exception:
+                logging.getLogger("ai.recommendations").exception(
+                    "Recommendation trace persistence failed"
+                )
+                if trace_url_configured:
+                    raise HTTPException(
+                        status_code=503,
+                        detail={
+                            "message": "Recommendation trace could not be persisted; no results returned",
+                            "processing_time_ms": round(
+                                (time.perf_counter() - started) * 1000,
+                                3,
+                            ),
+                        },
+                    )
+                raise
+        return response.model_copy(
+            update={
+                "trace_persisted": trace_persisted,
+                "processing_time_ms": round(
+                    (time.perf_counter() - started) * 1000,
+                    3,
+                ),
+            }
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logging.getLogger("ai.recommendations").exception(
+            "Recommendation endpoint failed before a safe candidate set was available"
+        )
+        return failure_fallback(
+            payload,
+            started,
+            reason="recommendation_service_unavailable",
+        )
+
+
+async def _persist_recommendation_trace(trace: dict[str, object]) -> bool | None:
+    """Forward the complete trace to the backend; None means persistence is disabled."""
+    trace_url = os.environ.get("RECOMMENDATION_TRACE_URL", "").strip()
+    if not trace_url:
+        return None
+    api_key = settings.INTERNAL_API_KEY
+    if not api_key:
+        raise RuntimeError(
+            "INTERNAL_API_KEY is required to persist recommendation traces"
+        )
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        response = await client.post(
+            trace_url,
+            json=trace,
+            headers={"X-Internal-API-Key": api_key},
+        )
+        response.raise_for_status()
+    return True
 
 
 @app.post("/chat/ask", response_model=ChatResponse)
@@ -330,13 +435,15 @@ async def chat_ask_stream(
                 ):
                     full_answer += token
                     yield f"data: {_json.dumps({'type': 'token', 'text': token})}\n\n"
-            except Exception as e:
-                yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+            except Exception:
+                logging.getLogger("ai.stream").exception("Error while streaming AI response tokens")
+                yield f"data: {_json.dumps({'type': 'error', 'message': 'Hệ thống AI tạm thời gián đoạn khi sinh câu trả lời. Vui lòng thử lại.'})}\n\n"
 
             yield f"data: {_json.dumps({'type': 'done', 'answer': full_answer})}\n\n"
 
-        except Exception as e:
-            yield f"data: {_json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+        except Exception:
+            logging.getLogger("ai.stream").exception("Unhandled error in /chat/ask/stream")
+            yield f"data: {_json.dumps({'type': 'error', 'message': 'Đã xảy ra lỗi nội bộ khi xử lý yêu cầu AI.'})}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -346,7 +453,16 @@ async def generate_quiz(payload: QuizGenerateRequest, _=Depends(verify_internal_
     """Generate quiz questions from context."""
     from src.agents.quiz import generate_quiz as _generate_quiz
 
-    questions = _generate_quiz(payload.context, payload.quiz_type, payload.question_count)
+    try:
+        questions = await run_in_threadpool(
+            _generate_quiz, payload.context, payload.quiz_type, payload.question_count
+        )
+    except Exception as exc:
+        logging.getLogger("ai.study").warning("Quiz generation unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="AI hiện chưa tạo được đề. Kiểm tra và kích hoạt khóa Gemini API trong Quản trị → Khóa API & AI.",
+        ) from exc
     return QuizGenerateResponse(
         questions=[
             QuizQuestion(
@@ -368,7 +484,7 @@ async def generate_quiz_from_lesson(payload: QuizGenerateFromLessonRequest, _=De
     from src.agents.retriever import retrieve
 
     # 1. Retrieve chunks from Qdrant associated with the lesson
-    chunks = retrieve(query="", lesson_id=payload.lesson_id, limit=20)
+    chunks = await run_in_threadpool(retrieve, query="", lesson_id=payload.lesson_id, limit=20)
     
     # 2. Combine chunk texts
     retrieved_text = "\n".join([chunk["payload"].get("text", "") for chunk in chunks if chunk.get("payload")])
@@ -386,7 +502,7 @@ async def generate_quiz_from_lesson(payload: QuizGenerateFromLessonRequest, _=De
         context = "No content available. Ask sample general questions."
 
     # 4. Generate quiz questions using the AI agent
-    questions = _generate_quiz(context, "quick", payload.question_count)
+    questions = await run_in_threadpool(_generate_quiz, context, "quick", payload.question_count)
     return QuizGenerateResponse(
         questions=[
             QuizQuestion(
@@ -412,12 +528,13 @@ async def generate_remedial_quiz_endpoint(
     context = payload.lesson_content or ""
     if not context and payload.lesson_id:
         try:
-            chunks = retrieve(query="", lesson_id=payload.lesson_id, limit=10)
+            chunks = await run_in_threadpool(retrieve, query="", lesson_id=payload.lesson_id, limit=10)
             context = "\n".join([c["payload"].get("text", "") for c in chunks if c.get("payload")])
         except Exception:
             context = ""
 
-    questions = _generate_remedial_quiz(
+    questions = await run_in_threadpool(
+        _generate_remedial_quiz,
         missed_questions=payload.missed_questions,
         lesson_content=context,
         lesson_title=payload.lesson_title or "",
@@ -442,7 +559,14 @@ async def generate_flashcards(payload: FlashcardGenerateRequest, _=Depends(verif
     """Generate flashcards from context."""
     from src.agents.flashcard import generate_flashcards as _generate_flashcards
 
-    items = _generate_flashcards(payload.context, payload.set_name, payload.count)
+    try:
+        items = await run_in_threadpool(_generate_flashcards, payload.context, payload.set_name, payload.count)
+    except Exception as exc:
+        logging.getLogger("ai.study").warning("Flashcard generation unavailable: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="AI hiện chưa tạo được thẻ. Kiểm tra và kích hoạt khóa Gemini API trong Quản trị → Khóa API & AI.",
+        ) from exc
     return FlashcardGenerateResponse(
         items=[
             FlashcardItem(id=item["id"], front=item["front"], back=item["back"])
@@ -460,10 +584,16 @@ async def grade_essay(payload: EssayGradeRequest, _=Depends(verify_internal_key)
     context = payload.context or ""
     # Retrieve context from Qdrant if only document_id was provided
     if not context and getattr(payload, "document_id", None):
-        results = retrieve(query=payload.essay_text, document_ids=[payload.document_id], user_id=payload.user_id, limit=5)
-        context = "\n".join([r["payload"]["text"] for r in results]) if results else ""
+        results = await run_in_threadpool(
+            retrieve,
+            query=payload.essay_text,
+            document_ids=[payload.document_id],
+            user_id=payload.user_id,
+            limit=5,
+        )
+        context = "\n".join([(r.get("payload") or {}).get("text", "") for r in results]) if results else ""
 
-    result = _grade_essay(context, payload.essay_text)
+    result = await run_in_threadpool(_grade_essay, context, payload.essay_text)
     return EssayGradeResponse(
         score=result.get("score", 0),
         feedback=result.get("feedback", ""),
@@ -478,7 +608,7 @@ async def generate_mindmap_endpoint(
     """Generate Markdown hierarchy for interactive Mindmap rendering."""
     from src.agents.mindmap import generate_mindmap as _generate_mindmap
 
-    tree = _generate_mindmap(payload.content, payload.title)
+    tree = await run_in_threadpool(_generate_mindmap, payload.content, payload.title)
     return MindmapGenerateResponse(markdown_tree=tree)
 
 

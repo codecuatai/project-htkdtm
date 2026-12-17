@@ -16,9 +16,11 @@ from app.schemas.auth import (
     LoginRequest,
     LogoutRequest,
     MessageResponse,
+    OAuthProviderConfigResponse,
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     TokenResponse,
     UpdateProfileRequest,
 )
@@ -89,9 +91,11 @@ __all__ = [
     "LoginRequest",
     "LogoutRequest",
     "MessageResponse",
+    "OAuthProviderConfigResponse",
     "RefreshRequest",
     "RegisterRequest",
     "ResetPasswordRequest",
+    "SetPasswordRequest",
     "TokenResponse",
     "UpdateProfileRequest",
     # Documents

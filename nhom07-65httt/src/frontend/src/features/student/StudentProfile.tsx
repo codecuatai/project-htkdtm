@@ -2,9 +2,12 @@
 
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   Award,
+  BookOpen,
   Check,
+  ClipboardCheck,
   Database,
   Eye,
   EyeOff,
@@ -14,10 +17,11 @@ import {
   Save,
   ShieldCheck,
   Sparkles,
+  Target,
   User,
   Zap,
 } from 'lucide-react'
-import { authApi } from '../../services/api'
+import api, { authApi } from '../../services/api'
 import { useAppStore } from '../../stores/appStore'
 import { Avatar } from '../../components/ui/Avatar'
 import { Badge } from '../../components/ui/Badge'
@@ -26,8 +30,10 @@ import { Card } from '../../components/ui/Card'
 import { Input } from '../../components/ui/Input'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useToast } from '../../components/ui/useToast'
+import { getIntakeStorageKey, type IntakeTestResult } from './IntakeTest'
 
 export function StudentProfile() {
+  const router = useRouter()
   const toast = useToast()
   const user = useAppStore((s) => s.auth.user)
   const loadUser = useAppStore((s) => s.auth.loadUser)
@@ -35,6 +41,12 @@ export function StudentProfile() {
   const [fullName, setFullName] = useState('')
   const [savingProfile, setSavingProfile] = useState(false)
   const [loading, setLoading] = useState(true)
+
+  // Learning profile & Intake Test states
+  const [learningGoal, setLearningGoal] = useState('Hoàn thành lộ trình Full-stack & AI ứng dụng')
+  const [dailyMinutes, setDailyMinutes] = useState('45')
+  const [learningStyle, setLearningStyle] = useState<'practice' | 'video' | 'reading'>('practice')
+  const [intakeResult, setIntakeResult] = useState<IntakeTestResult | null>(null)
 
   // Change password states
   const [currentPassword, setCurrentPassword] = useState('')
@@ -44,6 +56,9 @@ export function StudentProfile() {
   const [showNew, setShowNew] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
+  const [selfDeclaredSkills, setSelfDeclaredSkills] = useState<string[]>([])
+  const [profileLevel, setProfileLevel] = useState<string | null>(null)
+  const [maxBudget, setMaxBudget] = useState<number | null>(null)
 
   useEffect(() => {
     if (user) {
@@ -56,7 +71,68 @@ export function StudentProfile() {
     }
   }, [user, loadUser])
 
+  useEffect(() => {
+    const profileKey = `smartedu_learning_profile_${user?.email || user?.id || 'guest'}`
+    const intakeKey = getIntakeStorageKey(user?.email || user?.id)
+
+    let cancelled = false
+    api
+      .get('/student/profile')
+      .then((res) => {
+        if (cancelled) return
+        const p = res.data as {
+          career_goal?: string | null
+          hours_per_week?: number | null
+          skills?: string[]
+          self_declared_skills?: string[]
+          level?: string | null
+          max_budget?: number | null
+          intake_result?: (IntakeTestResult & { recommended_track?: string }) | null
+        }
+        if (p?.career_goal) setLearningGoal(p.career_goal)
+        if (p?.hours_per_week) {
+          setDailyMinutes(String(Math.max(15, Math.round((p.hours_per_week * 60) / 7))))
+        }
+        if (Array.isArray(p?.self_declared_skills)) {
+          setSelfDeclaredSkills(p.self_declared_skills)
+        } else if (Array.isArray(p?.skills)) {
+          setSelfDeclaredSkills(p.skills)
+        }
+        if (p?.level !== undefined) setProfileLevel(p.level)
+        if (p?.max_budget !== undefined) setMaxBudget(p.max_budget)
+        if (p?.intake_result) {
+          setIntakeResult({
+            ...p.intake_result,
+            recommendedTrack:
+              p.intake_result.recommendedTrack || p.intake_result.recommended_track || '',
+          })
+        }
+      })
+      .catch(() => {
+        try {
+          const savedProfile = localStorage.getItem(profileKey)
+          if (savedProfile) {
+            const parsed = JSON.parse(savedProfile)
+            if (parsed.learningGoal) setLearningGoal(parsed.learningGoal)
+            if (parsed.dailyMinutes) setDailyMinutes(parsed.dailyMinutes)
+            if (parsed.learningStyle) setLearningStyle(parsed.learningStyle)
+          }
+          const savedIntake = localStorage.getItem(intakeKey)
+          if (savedIntake) {
+            setIntakeResult(JSON.parse(savedIntake) as IntakeTestResult)
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [user?.email, user?.id])
+
   const displayName = fullName.trim() || user?.name || user?.email || 'Học viên'
+  const hasPassword = user?.has_password ?? !user?.oauth_provider
   const initials = useMemo(() => {
     return displayName
       .split(' ')
@@ -96,9 +172,43 @@ export function StudentProfile() {
     }
   }
 
+  const handleSaveLearningProfile = async () => {
+    const profileKey = `smartedu_learning_profile_${user?.email || user?.id || 'guest'}`
+    const hoursPerWeek = Math.max(1, Math.round((Number(dailyMinutes || 30) * 7) / 60))
+    try {
+      const resolvedLevel =
+        intakeResult?.level === 'Nâng cao'
+          ? 'advanced'
+          : intakeResult?.level === 'Trung cấp'
+            ? 'intermediate'
+            : intakeResult?.level === 'Cơ bản'
+              ? 'beginner'
+              : profileLevel
+      await api.put('/student/profile', {
+        career_goal: learningGoal.trim() || null,
+        hours_per_week: hoursPerWeek,
+        level: resolvedLevel,
+        skills: selfDeclaredSkills,
+        max_budget: maxBudget,
+        confirm: true,
+      })
+      localStorage.setItem(
+        profileKey,
+        JSON.stringify({
+          learningGoal: learningGoal.trim(),
+          dailyMinutes,
+          learningStyle,
+        })
+      )
+      toast({ type: 'success', title: 'Đã lưu hồ sơ học tập lên hệ thống' })
+    } catch {
+      toast({ type: 'error', title: 'Không thể lưu hồ sơ học tập' })
+    }
+  }
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!currentPassword) {
+    if (hasPassword && !currentPassword) {
       toast({ type: 'warning', title: 'Vui lòng nhập mật khẩu hiện tại' })
       return
     }
@@ -106,7 +216,7 @@ export function StudentProfile() {
       toast({ type: 'warning', title: 'Mật khẩu mới phải có ít nhất 8 ký tự' })
       return
     }
-    if (newPassword === currentPassword) {
+    if (hasPassword && newPassword === currentPassword) {
       toast({ type: 'warning', title: 'Mật khẩu mới phải khác mật khẩu hiện tại' })
       return
     }
@@ -117,8 +227,10 @@ export function StudentProfile() {
 
     setSavingPassword(true)
     try {
-      const res = await authApi.changePassword(currentPassword, newPassword)
-      toast({ type: 'success', title: res.data.message || 'Đổi mật khẩu thành công' })
+      const res = hasPassword
+        ? await authApi.changePassword(currentPassword, newPassword)
+        : await authApi.setPassword(newPassword)
+      toast({ type: 'success', title: res.data.message || (hasPassword ? 'Đổi mật khẩu thành công' : 'Đã tạo mật khẩu đăng nhập') })
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
@@ -127,7 +239,9 @@ export function StudentProfile() {
       const errorMsg =
         (err as { response?: { data?: { message?: string; detail?: string } } })?.response?.data?.message ||
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại.'
+        (hasPassword
+          ? 'Đổi mật khẩu thất bại. Vui lòng kiểm tra lại mật khẩu hiện tại.'
+          : 'Không thể tạo mật khẩu. Vui lòng thử lại.')
       toast({ type: 'error', title: errorMsg })
     } finally {
       setSavingPassword(false)
@@ -160,7 +274,7 @@ export function StudentProfile() {
       <div className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/10 via-accent/5 to-surface-elevated p-5 sm:p-6 shadow-soft">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <Avatar fallback={initials} size="xl" className="ring-4 ring-surface-elevated shadow-md" />
+            <Avatar src={user?.avatar_url ?? undefined} fallback={initials} size="xl" className="ring-4 ring-surface-elevated shadow-md" />
             <div>
               <div className="mb-1.5 flex flex-wrap items-center gap-2">
                 <Badge variant="primary" label={roleLabel} dot />
@@ -241,6 +355,90 @@ export function StudentProfile() {
             </div>
           </Card>
 
+          {/* Learning Profile & Intake Test Card */}
+          <Card padding="responsive" className="space-y-5 border-border shadow-soft bg-surface-elevated">
+            <div className="flex items-center justify-between gap-2.5 border-b border-border pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <Target className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">Hồ sơ học tập & Đánh giá đầu vào</h2>
+                  <p className="text-xs text-muted-foreground">Cá nhân hóa mục tiêu học và xem kết quả Intake Test.</p>
+                </div>
+              </div>
+              {intakeResult && <Badge variant="success" label={`Trình độ: ${intakeResult.level}`} />}
+            </div>
+
+            {/* Intake Test Status Box */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <ClipboardCheck className="h-4 w-4 text-primary" />
+                  {intakeResult
+                    ? `Đã hoàn thành Intake Test: ${intakeResult.score}/${intakeResult.total} (${intakeResult.percentage}%)`
+                    : 'Bạn chưa làm bài kiểm tra đầu vào'}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {intakeResult
+                    ? intakeResult.recommendedTrack
+                    : 'Làm nhanh 20 câu trắc nghiệm đầu vào để hệ thống gợi ý lộ trình học phù hợp.'}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => router.push('/app/student/intake-test')}
+                className="shrink-0"
+              >
+                {intakeResult ? 'Làm lại bài test' : 'Làm bài ngay'}
+              </Button>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="text-sm font-medium text-foreground">Mục tiêu học tập</label>
+                <Input
+                  value={learningGoal}
+                  onChange={setLearningGoal}
+                  placeholder="Ví dụ: Thành thạo Next.js & AI trong 3 tháng"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground">Thời lượng học mỗi ngày (phút)</label>
+                <select
+                  value={dailyMinutes}
+                  onChange={(e) => setDailyMinutes(e.target.value)}
+                  className="w-full rounded-lg border border-input bg-surface-elevated px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="15">15 phút / ngày (Nhẹ nhàng)</option>
+                  <option value="30">30 phút / ngày (Đều đặn)</option>
+                  <option value="45">45 phút / ngày (Tiêu chuẩn)</option>
+                  <option value="60">60+ phút / ngày (Tăng tốc)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground">Phong cách học ưu tiên</label>
+                <select
+                  value={learningStyle}
+                  onChange={(e) => setLearningStyle(e.target.value as 'practice' | 'video' | 'reading')}
+                  className="w-full rounded-lg border border-input bg-surface-elevated px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+                >
+                  <option value="practice">Thực hành dự án & Quiz</option>
+                  <option value="video">Xem video bài giảng</option>
+                  <option value="reading">Đọc tài liệu & Flashcards</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center justify-end">
+              <Button onClick={handleSaveLearningProfile} icon={<BookOpen className="h-4 w-4" />}>
+                Lưu hồ sơ học tập
+              </Button>
+            </div>
+          </Card>
+
           {/* Change Password Card */}
           <Card padding="responsive" className="space-y-5 border-border shadow-soft bg-surface-elevated">
             <div className="flex items-center gap-2.5 border-b border-border pb-4">
@@ -248,35 +446,39 @@ export function StudentProfile() {
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-base font-semibold text-foreground">Đổi mật khẩu</h2>
+                <h2 className="text-base font-semibold text-foreground">{hasPassword ? 'Đổi mật khẩu' : 'Tạo mật khẩu đăng nhập'}</h2>
                 <p className="text-xs text-muted-foreground">
-                  Thay đổi mật khẩu đăng nhập để bảo vệ an toàn cho tài khoản và dữ liệu học tập.
+                  {hasPassword
+                    ? 'Thay đổi mật khẩu đăng nhập để bảo vệ an toàn cho tài khoản và dữ liệu học tập.'
+                    : `Bạn đang đăng nhập bằng ${user?.oauth_provider === 'facebook' ? 'Facebook' : user?.oauth_provider === 'google' ? 'Google' : 'tài khoản liên kết'}. Tạo mật khẩu để có thể đăng nhập thêm bằng email.`}
                 </p>
               </div>
             </div>
 
             <form onSubmit={handleChangePassword} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Mật khẩu hiện tại</label>
-                <div className="relative max-w-lg">
-                  <input
-                    type={showCurrent ? 'text' : 'password'}
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu bạn đang sử dụng"
-                    className="w-full rounded-lg border border-input bg-surface-elevated px-3 py-2 text-sm text-foreground shadow-sm transition placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 pr-10"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrent((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition p-1"
-                    aria-label={showCurrent ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  >
-                    {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+              {hasPassword && (
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium text-foreground">Mật khẩu hiện tại</label>
+                  <div className="relative max-w-lg">
+                    <input
+                      type={showCurrent ? 'text' : 'password'}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu bạn đang sử dụng"
+                      className="w-full rounded-lg border border-input bg-surface-elevated px-3 py-2 text-sm text-foreground shadow-sm transition placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrent((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition p-1"
+                      aria-label={showCurrent ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid gap-4 sm:grid-cols-2 max-w-lg">
                 <div className="space-y-1.5">
@@ -328,11 +530,11 @@ export function StudentProfile() {
                 <Button
                   type="submit"
                   loading={savingPassword}
-                  disabled={!currentPassword || !newPassword || !confirmPassword || savingPassword}
+                  disabled={(hasPassword && !currentPassword) || !newPassword || !confirmPassword || savingPassword}
                   icon={<Lock className="h-4 w-4" />}
                   className="font-medium"
                 >
-                  Cập nhật mật khẩu
+                  {hasPassword ? 'Cập nhật mật khẩu' : 'Tạo mật khẩu'}
                 </Button>
               </div>
             </form>
@@ -383,7 +585,7 @@ export function StudentProfile() {
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-muted/60">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-purple-500 to-indigo-500 transition-all duration-300"
+                    className="h-full rounded-full bg-gradient-to-r from-purple-500 to-fuchsia-500 transition-all duration-300"
                     style={{ width: `${Math.max(1, tokenPct)}%` }}
                   />
                 </div>

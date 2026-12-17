@@ -116,7 +116,11 @@ class CourseService:
         course = await self.repo.get_by_id(course_id)
         if not course:
             return None
-        course.status = "published"
+        if (course.approval_status or "draft").lower() == "approved":
+            course.status = "published"
+        else:
+            course.status = "pending_review"
+            course.approval_status = "pending_review"
         return await self.repo.update(course)
 
     async def archive(self, course_id: UUID) -> Course | None:
@@ -130,7 +134,12 @@ class CourseService:
         course = await self.repo.get_by_id(course_id)
         if not course:
             return None
-        course.status = "published"
+        approval_status = (course.approval_status or "draft").lower()
+        course.status = {
+            "approved": "published",
+            "pending_review": "pending_review",
+            "rejected": "rejected",
+        }.get(approval_status, "draft")
         return await self.repo.update(course)
 
     async def delete(self, course_id: UUID) -> None:

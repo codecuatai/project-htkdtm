@@ -24,6 +24,7 @@ from app.schemas import (
     PaymentIntentRequest,
     PaymentIntentResponse,
 )
+from app.services.commerce_service import assert_course_purchasable
 from app.services.course_service import CourseService
 from app.services.enrollment_service import EnrollmentService
 from app.services.payment_gateway_service import get_momo_service, get_vnpay_service
@@ -85,12 +86,21 @@ async def create_payment_intent(
     if not course:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
 
-    if course.status != "published":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Course is not available for enrollment")
+    assert_course_purchasable(course)
 
     enrollment_repo = EnrollmentRepository(db)
     existing = await enrollment_repo.get_active_enrollment(current_user.id, course_id)
     if existing:
+        # The free-enrollment transaction may have committed even if the
+        # browser lost its response. Treat a retry as success so the student
+        # can proceed to the course instead of seeing a false failure.
+        if course.price_vnd == 0:
+            await RedisCache().delete(f"cache:enrollments:{current_user.id}")
+            return PaymentIntentResponse(
+                payment_url="",
+                transaction_id=existing.transaction_id or f"enrollment-{existing.id}",
+                amount_vnd=0,
+            )
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already enrolled in this course")
 
     transaction_id = f"{payload.payment_method}_{uuid.uuid4()}"
@@ -133,24 +143,42 @@ async def create_payment_intent(
 
     order_info = f"Enrollment for course: {course.title}"
 
-    if payload.payment_method == "vnpay":
-        vnpay = get_vnpay_service()
-        payment_url = vnpay.create_payment_url(
-            amount=course.price_vnd,
-            transaction_id=transaction_id,
-            order_info=order_info,
-            ip_address=client_host,
-        )
-    elif payload.payment_method == "momo":
-        momo = get_momo_service()
-        payment_url = await momo.create_payment_url(
-            amount=course.price_vnd,
-            transaction_id=transaction_id,
-            order_info=order_info,
-            ip_address=client_host,
-        )
-    else:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payment method")
+    try:
+        if payload.payment_method == "vnpay":
+            vnpay = get_vnpay_service()
+            payment_url = vnpay.create_payment_url(
+                amount=course.price_vnd,
+                transaction_id=transaction_id,
+                order_info=order_info,
+                ip_address=client_host,
+            )
+        elif payload.payment_method == "momo":
+            momo = get_momo_service()
+            payment_url = await momo.create_payment_url(
+                amount=course.price_vnd,
+                transaction_id=transaction_id,
+                order_info=order_info,
+                ip_address=client_host,
+            )
+        else:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payment method")
+    except RuntimeError as exc:
+        detail = str(exc)
+        if "credentials are not configured" in detail:
+            if payload.payment_method == "vnpay":
+                detail = "Chưa cấu hình tài khoản VNPAY. Cần VNPAY_MERCHANT_ID và VNPAY_HASH_SECRET do VNPAY cấp."
+            else:
+                detail = "Chưa cấu hình tài khoản MoMo do MoMo cấp."
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Cổng thanh toán tạm thời không phản hồi. Vui lòng thử lại sau.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Cổng thanh toán từ chối tạo giao dịch. Vui lòng kiểm tra cấu hình merchant.",
+        ) from exc
 
     enrollment_service = EnrollmentService(enrollment_repo, PaymentRepository(db), course_repo)
     await enrollment_service.create_enrollment_with_payment(
@@ -209,10 +237,14 @@ async def confirm_payment(
             callback_amount = int(verify_res.get("amount", 0))
             if (
                 not verify_res.get("is_valid")
-                or not verify_res.get("is_success")
                 or callback_transaction != payment.transaction_id
                 or callback_amount != payment.amount_vnd
             ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="VNPAY callback signature or order details are invalid",
+                )
+            if not verify_res.get("is_success"):
                 payment_status = "failed"
         elif payment.payment_method == "momo" and "signature" in payload.payment_data:
             momo = get_momo_service()
@@ -224,25 +256,38 @@ async def confirm_payment(
                 callback_amount = -1
             if (
                 not verify_res.get("is_valid")
-                or not verify_res.get("is_success")
                 or callback_transaction != payment.transaction_id
                 or callback_amount != payment.amount_vnd
             ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="MoMo callback signature or order details are invalid",
+                )
+            if not verify_res.get("is_success"):
                 payment_status = "failed"
         else:
-            payment_status = "failed"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Payment callback is missing a valid gateway signature",
+            )
     else:
         # Require signature verification for all paid transactions
         if payment.amount_vnd > 0:
-            payment_status = "failed"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A signed payment callback is required",
+            )
 
     if payment_status == "failed":
+        await enrollment_service.confirm_payment(payload.transaction_id, "failed")
+        await RedisCache().delete(f"cache:enrollments:{current_user.id}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Payment verification failed: invalid signature or unconfirmed transaction"
+            detail="The payment gateway reported that the transaction was not successful",
         )
 
     enrollment, _ = await enrollment_service.confirm_payment(payload.transaction_id, payment_status)
+    await RedisCache().delete(f"cache:enrollments:{current_user.id}")
 
     if not enrollment:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payment confirmation failed")

@@ -104,11 +104,12 @@ def test_vnpay_cryptographic_verification():
         "vnp_Amount": "10000000",
         "vnp_BankCode": "NCB",
         "vnp_ResponseCode": "00",
+        "vnp_TmnCode": vnpay.merchant_id,
         "vnp_TxnRef": "TX123",
     }
     sorted_params = dict(sorted(params.items()))
     query = urllib.parse.urlencode(sorted_params)
-    valid_hash = hmac.new(b"secret_key_123", query.encode(), hashlib.sha256).hexdigest()
+    valid_hash = hmac.new(b"secret_key_123", query.encode(), hashlib.sha512).hexdigest()
 
     # Valid signature
     params_valid = dict(params)
@@ -144,7 +145,7 @@ def test_momo_cryptographic_verification():
         "transId": 999999,
     }
     raw_data = (
-        f"access_key={momo.access_key}&amount={params['amount']}&"
+        f"accessKey={momo.access_key}&amount={params['amount']}&"
         f"extraData={params['extraData']}&message={params['message']}&"
         f"orderId={params['orderId']}&orderInfo={params['orderInfo']}&"
         f"partnerCode={params['partnerCode']}&requestId={params['requestId']}&"

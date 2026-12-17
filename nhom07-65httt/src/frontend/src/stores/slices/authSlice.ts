@@ -8,6 +8,9 @@ export const mapApiUser = (user: AuthUser) => ({
   name: user.full_name || user.email,
   email: user.email,
   role: user.role,
+  avatar_url: user.avatar_url,
+  oauth_provider: user.oauth_provider ?? null,
+  has_password: user.has_password ?? !user.oauth_provider,
   initials: (user.full_name || user.email)
     .split(' ')
     .map((n: string) => n[0])
@@ -72,9 +75,9 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
           throw new Error(msg, { cause: err })
         }
       },
-      googleLogin: async (idToken: string) => {
+      googleLogin: async (idToken: string, role: 'student' | 'lecturer' = 'student') => {
         try {
-          const res = await authApi.googleLogin(idToken)
+          const res = await authApi.googleLogin(idToken, role)
           const { user, token } = res.data
           setAccessToken(token.access_token)
 
@@ -93,9 +96,9 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
           throw new Error(msg, { cause: err })
         }
       },
-      facebookLogin: async (accessToken: string) => {
+      facebookLogin: async (accessToken: string, role: 'student' | 'lecturer' = 'student') => {
         try {
-          const res = await authApi.facebookLogin(accessToken)
+          const res = await authApi.facebookLogin(accessToken, role)
           const { user, token } = res.data
           setAccessToken(token.access_token)
 
@@ -133,6 +136,29 @@ export const createAuthSlice: StateCreator<AppState, [['zustand/devtools', never
         }
       },
       restoreSession: async () => {
+        if (typeof window !== 'undefined') {
+          const publicPaths = ['/login', '/register', '/welcome', '/forgot-password', '/reset-password', '/payment/mobile-confirm']
+          const isPublic = publicPaths.some((p) => window.location.pathname === p || window.location.pathname.startsWith(`${p}/`))
+          const hasSessionHint = (() => {
+            try {
+              return window.sessionStorage.getItem('lh_has_session') === '1'
+            } catch {
+              return false
+            }
+          })()
+          if (isPublic && !hasSessionHint) {
+            set((state) => ({
+              auth: {
+                ...state.auth,
+                isAuthenticated: false,
+                isLoadingUser: false,
+                token: null,
+                user: null,
+              }
+            }), false, 'auth/restoreSession/skipPublic')
+            return
+          }
+        }
         try {
           const res = await authApi.refresh()
           setAccessToken(res.data.access_token)

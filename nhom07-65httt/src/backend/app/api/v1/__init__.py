@@ -5,6 +5,7 @@ from app.api.v1 import (
     admin,
     audio,
     auth,
+    bi,
     categories,
     chat,
     courses,
@@ -14,6 +15,7 @@ from app.api.v1 import (
     notes,
     payments,
     progress,
+    recommendations,
     study,
 )
 from app.api.v1.announcements import router as announcements_router
@@ -31,7 +33,10 @@ from app.api.v1.notifications import router as notifications_router
 from app.api.v1.quizzes import router as quizzes_router
 from app.api.v1.reviews import router as reviews_router
 from app.api.v1.sections import router as sections_router
+from app.api.v1.smartedu_commerce import router as smartedu_commerce_router
+from app.api.v1.smartedu_governance import router as smartedu_governance_router
 from app.api.v1.social_chat import router as social_chat_router
+from app.api.v1.student_profile import router as student_profile_router
 from app.api.v1.wishlist import router as wishlist_router
 from app.webhooks.payment_webhooks import router as payment_webhooks_router
 
@@ -53,6 +58,15 @@ api_router.include_router(enrollments.router, tags=["enrollments"])
 api_router.include_router(notes.router)
 api_router.include_router(payments.router, prefix="/payments", tags=["payments"])
 api_router.include_router(progress.router, tags=["progress"])
+api_router.include_router(
+    recommendations.router,
+    prefix="/recommendations",
+    tags=["recommendations"],
+)
+api_router.include_router(recommendations.roadmap_router, tags=["recommendations"])
+api_router.include_router(student_profile_router, tags=["smartedu-profile"])
+api_router.include_router(smartedu_commerce_router, tags=["smartedu-commerce"])
+api_router.include_router(smartedu_governance_router, tags=["smartedu-governance"])
 api_router.include_router(documents.router, prefix="/documents", tags=["documents"])
 api_router.include_router(chat.router, prefix="/chat", tags=["chat"])
 api_router.include_router(study.router, prefix="/study", tags=["study"])
@@ -60,6 +74,7 @@ api_router.include_router(adaptive.router, prefix="/adaptive", tags=["adaptive"]
 api_router.include_router(mindmap.router, tags=["mindmap"])
 api_router.include_router(audio.router, tags=["audio"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
+api_router.include_router(bi.router, prefix="/admin/bi", tags=["admin-bi"])
 api_router.include_router(notifications_router, prefix="/notifications", tags=["notifications"])
 api_router.include_router(wishlist_router, prefix="/wishlist", tags=["wishlist"])
 api_router.include_router(announcements_router, tags=["announcements"])

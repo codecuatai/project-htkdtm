@@ -47,7 +47,17 @@ class CourseRepository(BaseRepository):
         sort_by: str = "created_at",
         sort_order: str = "desc"
     ) -> list[Course]:
-        query = select(Course).where(Course.status == "published").options(selectinload(Course.lecturer), selectinload(Course.category))
+        query = (
+            select(Course)
+            .where(
+                Course.status == "published",
+                or_(
+                    Course.offer_type == "EXTERNAL_REFERENCE",
+                    Course.approval_status == "approved",
+                ),
+            )
+            .options(selectinload(Course.lecturer), selectinload(Course.category))
+        )
 
         if search:
             query = query.where(
@@ -91,7 +101,13 @@ class CourseRepository(BaseRepository):
         min_price: int | None = None,
         max_price: int | None = None
     ) -> int:
-        query = select(func.count(Course.id)).where(Course.status == "published")
+        query = select(func.count(Course.id)).where(
+            Course.status == "published",
+            or_(
+                Course.offer_type == "EXTERNAL_REFERENCE",
+                Course.approval_status == "approved",
+            ),
+        )
 
         if search:
             query = query.where(

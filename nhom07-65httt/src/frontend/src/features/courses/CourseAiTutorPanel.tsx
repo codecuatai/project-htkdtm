@@ -56,6 +56,7 @@ export function CourseAiTutorPanel({
   className,
 }: CourseAiTutorPanelProps) {
   const userInitials = useAppStore((s) => s.auth.user?.initials ?? '?')
+  const userAvatarUrl = useAppStore((s) => s.auth.user?.avatar_url ?? undefined)
 
   const [scope, setScope] = useState<ScopeType>('lesson')
   const [tutorMode, setTutorMode] = useState<string>('standard')
@@ -553,7 +554,7 @@ export function CourseAiTutorPanel({
                 </div>
 
                 {msg.role === 'user' && (
-                  <Avatar fallback={userInitials} size="sm" className="shrink-0 bg-primary/20 text-primary" />
+                  <Avatar src={userAvatarUrl} fallback={userInitials} size="sm" className="shrink-0 bg-primary/20 text-primary" />
                 )}
               </div>
             ))}

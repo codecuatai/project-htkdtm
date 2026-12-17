@@ -17,7 +17,9 @@ from app.schemas.social_chat import (
     SocialChatMessageCreate,
     SocialChatMessageResponse,
     SocialChatMessagesResponse,
+    SocialChatMemberAdd,
     SocialChatRoomCreate,
+    SocialChatRoomRename,
     SocialChatRoomResponse,
     SocialChatRoomsResponse,
     SocialChatUserResponse,
@@ -48,6 +50,23 @@ async def ensure_room_member(room_id: UUID, user: User, db: AsyncSession) -> Soc
     ).scalar_one_or_none()
     if not membership:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chat room membership required")
+    return room
+
+
+async def ensure_room_owner(room_id: UUID, user: User, db: AsyncSession) -> SocialChatRoom:
+    room = await ensure_room_member(room_id, user, db)
+    if room.kind != "group":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chỉ nhóm chat mới hỗ trợ thao tác này")
+    role = (
+        await db.execute(
+            select(SocialChatMember.role).where(
+                SocialChatMember.room_id == room_id,
+                SocialChatMember.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if room.created_by != user.id and role != "owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chỉ trưởng nhóm mới được quản lý nhóm")
     return room
 
 
@@ -98,6 +117,14 @@ async def _serialize_room(
     member_count = (
         await db.execute(select(func.count(SocialChatMember.id)).where(SocialChatMember.room_id == room.id))
     ).scalar_one()
+    member_role = (
+        await db.execute(
+            select(SocialChatMember.role).where(
+                SocialChatMember.room_id == room.id,
+                SocialChatMember.user_id == current_user.id,
+            )
+        )
+    ).scalar_one_or_none()
     last_message = (
         await db.execute(
             select(SocialChatMessage.content)
@@ -133,6 +160,7 @@ async def _serialize_room(
         member_count=member_count,
         last_message=last_message,
         updated_at=room.updated_at,
+        can_manage=room.kind == "group" and (room.created_by == current_user.id or member_role == "owner"),
     )
 
 
@@ -247,7 +275,77 @@ async def create_room(
         member_count=len(valid_members),
         last_message=None,
         updated_at=room.updated_at,
+        can_manage=True,
     )
+
+
+@router.patch("/rooms/{room_id}", response_model=SocialChatRoomResponse)
+async def rename_room(
+    room_id: UUID,
+    payload: SocialChatRoomRename,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SocialChatRoomResponse:
+    room = await ensure_room_owner(room_id, current_user, db)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Tên nhóm không được để trống")
+    room.name = name
+    room.updated_at = utc_now_naive()
+    await db.commit()
+    await db.refresh(room)
+    return await _serialize_room(room, db, current_user)
+
+
+@router.post("/rooms/{room_id}/members", response_model=SocialChatRoomResponse, status_code=status.HTTP_200_OK)
+async def add_room_member(
+    room_id: UUID,
+    payload: SocialChatMemberAdd,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SocialChatRoomResponse:
+    room = await ensure_room_owner(room_id, current_user, db)
+    email = payload.email.strip().lower()
+    if "@" not in email or email.count("@") != 1 or any(char.isspace() for char in email):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vui lòng nhập địa chỉ email hợp lệ")
+    user = (
+        await db.execute(
+            select(User).where(func.lower(User.email) == email, User.is_active.is_(True))
+        )
+    ).scalars().first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tài khoản đang hoạt động với email này")
+    existing = (
+        await db.execute(
+            select(SocialChatMember.id).where(
+                SocialChatMember.room_id == room.id,
+                SocialChatMember.user_id == user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Người này đã ở trong nhóm")
+    member_count = (
+        await db.execute(select(func.count(SocialChatMember.id)).where(SocialChatMember.room_id == room.id))
+    ).scalar_one()
+    if member_count >= 50:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nhóm đã đạt giới hạn 50 thành viên")
+    db.add(SocialChatMember(room_id=room.id, user_id=user.id, role="member"))
+    room.updated_at = utc_now_naive()
+    await db.commit()
+    await db.refresh(room)
+    return await _serialize_room(room, db, current_user)
+
+
+@router.delete("/rooms/{room_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_room(
+    room_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> None:
+    room = await ensure_room_owner(room_id, current_user, db)
+    await db.delete(room)
+    await db.commit()
 
 
 @router.get("/rooms/{room_id}/messages", response_model=SocialChatMessagesResponse)

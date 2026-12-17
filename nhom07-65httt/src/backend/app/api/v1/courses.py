@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +22,7 @@ from app.models import (
     Section,
 )
 from app.models.user import User
+from app.models.smartedu import CourseReviewLog
 from app.repositories.course_material_repo import CourseMaterialRepository
 from app.repositories.course_repo import CourseRepository
 from app.repositories.enrollment_repo import EnrollmentRepository
@@ -33,6 +34,7 @@ from app.schemas import (
     CourseUpdate,
 )
 from app.services.course_service import CourseService
+from app.services.audit_service import extract_client_ip, log_audit_event
 from app.utils.pagination import build_pagination
 
 router = APIRouter()
@@ -49,6 +51,10 @@ def _to_response(course, enrollment_count: int = 0, lesson_count: int = 0) -> Co
         price_vnd=course.price_vnd,
         price=course.price_vnd,
         status=course.status,
+        offer_type=getattr(course, "offer_type", "INTERNAL") or "INTERNAL",
+        approval_status=getattr(course, "approval_status", "draft") or "draft",
+        source_url=getattr(course, "source_url", None),
+        dataset_version_id=getattr(course, "dataset_version_id", None),
         level=course.level,
         language=course.language,
         requirements=course.requirements,
@@ -284,6 +290,10 @@ async def get_course(
         price_vnd=course.price_vnd,
         price=course.price_vnd,
         status=course.status,
+        offer_type=getattr(course, "offer_type", "INTERNAL") or "INTERNAL",
+        approval_status=getattr(course, "approval_status", "draft") or "draft",
+        source_url=getattr(course, "source_url", None),
+        dataset_version_id=getattr(course, "dataset_version_id", None),
         level=course.level,
         language=course.language,
         requirements=course.requirements,
@@ -361,6 +371,7 @@ async def update_course(
 
 @router.post("/{course_id}/publish", response_model=CourseResponse)
 async def publish_course(
+    request: Request,
     course_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_lecturer),
@@ -376,7 +387,55 @@ async def publish_course(
     if course.lecturer_id != current_user.id and current_user.role != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
 
-    updated = await service.publish(course_id)
+    was_approved = (course.approval_status or "draft").lower() == "approved"
+    before_state = {"status": course.status, "approval_status": course.approval_status}
+    if current_user.role == "admin":
+        # Publishing from the admin management screen is an explicit approval.
+        course.status = "published"
+        course.approval_status = "approved"
+        if not was_approved:
+            db.add(CourseReviewLog(
+                course_id=course.id,
+                action="approve",
+                reviewer_id=current_user.id,
+                reviewer_name=current_user.full_name or current_user.email,
+            ))
+            log_audit_event(
+                db,
+                actor_id=current_user.id,
+                actor_role=current_user.role,
+                action="course.approve",
+                target_type="course",
+                target_id=course.id,
+                before_state=before_state,
+                after_state={"status": course.status, "approval_status": course.approval_status},
+                ip_address=extract_client_ip(request),
+            )
+        await db.commit()
+        await db.refresh(course)
+        updated = course
+    else:
+        updated = await service.publish(course_id)
+        if updated and not was_approved and before_state["approval_status"] != "pending_review":
+            db.add(CourseReviewLog(
+                course_id=course.id,
+                action="submit_review",
+                reviewer_id=current_user.id,
+                reviewer_name=current_user.full_name or current_user.email,
+            ))
+            log_audit_event(
+                db,
+                actor_id=current_user.id,
+                actor_role=current_user.role,
+                action="course.submit_review",
+                target_type="course",
+                target_id=course.id,
+                before_state=before_state,
+                after_state={"status": updated.status, "approval_status": updated.approval_status},
+                ip_address=extract_client_ip(request),
+            )
+            await db.commit()
+            await db.refresh(updated)
     await RedisCache().delete_pattern("cache:courses:*")
     return _to_response(updated)
 

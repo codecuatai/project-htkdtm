@@ -8,8 +8,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
     full_name: str | None = Field(default=None, max_length=255)
-    # Keep lecturer parseable for legacy clients; AuthService still rejects
-    # public lecturer registration and requires administrator provisioning.
+    # Lecturer is an explicit self-service signup role, never an admin role.
     role: str = Field(default="student", pattern="^(student|lecturer)$")
 
 
@@ -20,10 +19,17 @@ class LoginRequest(BaseModel):
 
 class GoogleLoginRequest(BaseModel):
     id_token: str = Field(min_length=20, max_length=8192)
+    role: str = Field(default="student", pattern="^(student|lecturer)$")
 
 
 class FacebookLoginRequest(BaseModel):
     access_token: str = Field(min_length=20, max_length=8192)
+    role: str = Field(default="student", pattern="^(student|lecturer)$")
+
+
+class OAuthProviderConfigResponse(BaseModel):
+    google_client_id: str | None = None
+    facebook_app_id: str | None = None
 
 
 class RefreshRequest(BaseModel):
@@ -56,6 +62,7 @@ class AuthUserResponse(BaseModel):
     avatar_url: str | None = None
     role: str
     oauth_provider: str | None = None
+    has_password: bool = False
     created_at: datetime | None = None
     quota: QuotaResponse | None = None
 
@@ -85,5 +92,9 @@ class UpdateProfileRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class SetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 

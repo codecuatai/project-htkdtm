@@ -8,7 +8,9 @@ import {
   User as UserIcon,
   Settings as SettingsIcon,
   HardDrive,
-  Zap
+  Zap,
+  Heart,
+  ShoppingCart
 } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { Avatar } from '../ui/Avatar'
@@ -88,9 +90,9 @@ export function Header() {
   const role = user?.role || 'student'
   const roleThemes = {
     admin: {
-      bg: 'bg-indigo-500/10 dark:bg-indigo-500/20',
-      text: 'text-indigo-600 dark:text-indigo-400',
-      border: 'border-indigo-500/20',
+      bg: 'bg-fuchsia-500/10 dark:bg-fuchsia-500/20',
+      text: 'text-fuchsia-600 dark:text-fuchsia-400',
+      border: 'border-fuchsia-500/20',
       label: 'Quản trị viên'
     },
     lecturer: {
@@ -100,15 +102,15 @@ export function Header() {
       label: 'Giảng viên'
     },
     student: {
-      bg: 'bg-blue-500/10 dark:bg-blue-500/20',
-      text: 'text-blue-600 dark:text-blue-400',
-      border: 'border-blue-500/20',
+      bg: 'bg-pink-500/10 dark:bg-pink-500/20',
+      text: 'text-pink-600 dark:text-pink-400',
+      border: 'border-pink-500/20',
       label: 'Học viên'
     }
   }[role as 'admin' | 'lecturer' | 'student'] || {
-    bg: 'bg-blue-500/10',
-    text: 'text-blue-600',
-    border: 'border-blue-500/20',
+    bg: 'bg-pink-500/10',
+    text: 'text-pink-600',
+    border: 'border-pink-500/20',
     label: 'Học viên'
   }
 
@@ -217,6 +219,31 @@ export function Header() {
           )}
 
           <ThemeToggle />
+          {role === 'student' && (
+            <>
+              <Tooltip content="Khóa học đã lưu">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => router.push('/app/student/wishlist')}
+                  aria-label="Khóa học đã lưu"
+                >
+                  <Heart className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+              <Tooltip content="Giỏ hàng">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => router.push('/app/student/cart')}
+                  aria-label="Giỏ hàng"
+                >
+                  <ShoppingCart className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+            </>
+          )}
+
           <NotificationsDropdown
             notifications={notifications}
             unreadCount={unreadCount}
@@ -235,16 +262,16 @@ export function Header() {
             align="right"
             menuClassName="w-56 p-1.5"
             trigger={
-              <button
+              <div
                 className="flex items-center gap-2 rounded-md p-1 pr-2 hover:bg-muted transition"
                 aria-label="Menu tài khoản"
               >
-                <Avatar fallback={user.initials} size="sm" />
+                <Avatar src={user.avatar_url ?? undefined} fallback={user.initials} size="sm" />
                 <span className="hidden md:block text-sm font-medium text-foreground">
                   {user.name.split(' ')[0]}
                 </span>
                 <ChevronRight className="hidden md:block h-3.5 w-3.5 text-muted-foreground -rotate-90" />
-              </button>
+              </div>
             }
             items={[
               { id: 'profile', label: 'Hồ sơ cá nhân', icon: <UserIcon /> },

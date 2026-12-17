@@ -1,13 +1,13 @@
 import { api, getAccessToken } from './client'
-import type { AuthUser, AuthResponse, DocumentItem, ChatSession, Citation, ChatMessage, ChatAskResponse, CourseChatMessage, SocialChatUser, SocialChatRoom, SocialChatMessage, Category, CourseMaterial, Course, Section, Lesson, Attachment, Quiz, Question, Answer, QuizAttempt, QuizStudent, QuizAttemptResult, WeaknessSummaryResponse, RemedialQuizResponse, LessonMindmapResponse, Assignment, AssignmentSubmission, Discussion, NotificationItem, WishlistItem, Announcement, Review, PaymentIntentResponse, Enrollment, MaterialProgressResponse, MaterialProgress, DashboardResponse, AudioSummaryResponse, AiApiKey, AiProviderSetting, CourseDiscussionItem, Note } from './types'
+import type { AuthUser, AuthResponse, DocumentItem, ChatSession, Citation, ChatMessage, ChatAskResponse, CourseChatMessage, SocialChatUser, SocialChatRoom, SocialChatMessage, Category, CourseMaterial, Course, Section, Lesson, Attachment, Quiz, Question, Answer, QuizAttempt, QuizStudent, QuizAttemptResult, WeaknessSummaryResponse, RemedialQuizResponse, LessonMindmapResponse, Assignment, AssignmentSubmission, Discussion, NotificationItem, WishlistItem, Announcement, Review, PaymentIntentResponse, Enrollment, MaterialProgressResponse, MaterialProgress, DashboardResponse, StreakLeaderboardResponse, AudioSummaryResponse, AiApiKey, AiProviderSetting, CourseDiscussionItem, Note } from './types'
 
 export const categoriesApi = {
   list: () => api.get<Category[]>('/categories'),
   get: (id: string) => api.get<Category>(`/categories/${id}`),
   getTree: () => api.get<Category[]>(`/categories/tree`),
-  create: (data: { name: string; slug: string; description?: string; icon?: string; parent_id?: string | null }) =>
+  create: (data: { name: string; slug: string; description?: string; icon?: string; image_url?: string; parent_id?: string | null }) =>
     api.post<Category>('/categories', data),
-  update: (id: string, data: { name?: string; description?: string; icon?: string }) =>
+  update: (id: string, data: { name?: string; description?: string; icon?: string; image_url?: string | null }) =>
     api.put<Category>(`/categories/${id}`, data),
   delete: (id: string) => api.delete(`/categories/${id}`),
 }
@@ -77,6 +77,7 @@ export const coursesApi = {
 
 export const sectionsApi = {
   list: (courseId: string) => api.get<Section[]>(`/courses/${courseId}/sections`),
+  preview: (courseId: string) => api.get<Section[]>(`/courses/${courseId}/sections/preview`),
   get: (courseId: string, sectionId: string) => api.get<Section>(`/courses/${courseId}/sections/${sectionId}`),
   create: (courseId: string, data: { title: string; description?: string; order_index?: number }) =>
     api.post<Section>(`/courses/${courseId}/sections`, data),
@@ -278,6 +279,11 @@ export const enrollmentsApi = {
     api.post<PaymentIntentResponse>(`/courses/${courseId}/enroll/payment-intent`, {
       payment_method: paymentMethod,
     }),
+  confirmGatewayPayment: (courseId: string, data: {
+    transaction_id: string
+    payment_method: 'vnpay' | 'momo'
+    payment_data: Record<string, string>
+  }) => api.post<Enrollment>(`/courses/${courseId}/enroll/confirm`, data),
   cancel: (id: string) => api.delete(`/enrollments/${id}`),
   getProgress: (id: string) =>
     api.get<{
@@ -306,6 +312,17 @@ export const paymentsApi = {
   getStatus: (paymentId: string) => api.get<{ status: string; enrollment_id?: string; course_id?: string }>(`/payments/${paymentId}/status`),
   mockConfirm: (data: { transaction_id: string; action: 'success' | 'cancel' | 'fail'; mock_token: string }) =>
     api.post<{ success: boolean; status: string; course_id?: string }>('/payments/mock/confirm', data),
+  getMockInfo: (transactionId: string, token: string) =>
+    api.get<{
+      transaction_id: string
+      amount_vnd: number
+      status: string
+      payment_method: string
+      course_id?: string | null
+      course_title?: string | null
+    }>('/payments/mock/info', { params: { transaction_id: transactionId, token } }),
+  mobileConfirm: (data: { transaction_id: string; action: 'success' | 'cancel' | 'fail'; mock_token: string }) =>
+    api.post<{ success: boolean; status: string; course_id?: string }>('/payments/mock/mobile-confirm', data),
   createVNPayUrl: (enrollmentId: string, amount: number) =>
     api.post<{ payment_url: string }>('/payments/vnpay/create', { enrollment_id: enrollmentId, amount }),
   createMoMoUrl: (enrollmentId: string, amount: number) =>
@@ -314,17 +331,21 @@ export const paymentsApi = {
 
 export const dashboardApi = {
   getMyDashboard: () => api.get<DashboardResponse>('/dashboard/my-dashboard'),
+  getStreakLeaderboard: (scope: 'global' | 'friends' = 'global', limit = 20) =>
+    api.get<StreakLeaderboardResponse>('/dashboard/streak-leaderboard', { params: { scope, limit } }),
 }
 
 export const authApi = {
+  oauthProviders: () =>
+    api.get<{ google_client_id: string | null; facebook_app_id: string | null }>('/auth/providers'),
   register: (data: { email: string; password: string; full_name?: string; role?: string }) =>
     api.post<AuthResponse>('/auth/register', data),
   login: (data: { email: string; password: string }) =>
     api.post<AuthResponse>('/auth/login', data),
-  googleLogin: (idToken: string) =>
-    api.post<AuthResponse>('/auth/google', { id_token: idToken }),
-  facebookLogin: (accessToken: string) =>
-    api.post<AuthResponse>('/auth/facebook', { access_token: accessToken }),
+  googleLogin: (idToken: string, role: 'student' | 'lecturer' = 'student') =>
+    api.post<AuthResponse>('/auth/google', { id_token: idToken, role }),
+  facebookLogin: (accessToken: string, role: 'student' | 'lecturer' = 'student') =>
+    api.post<AuthResponse>('/auth/facebook', { access_token: accessToken, role }),
   refresh: () =>
     api.post<{ access_token: string; refresh_token: string | null }>('/auth/refresh', {}),
   me: () => api.get<AuthUser>('/auth/me'),
@@ -336,6 +357,8 @@ export const authApi = {
     api.post<{ message: string }>('/auth/reset-password', { token, password }),
   changePassword: (current_password: string, new_password: string) =>
     api.post<{ message: string }>('/auth/change-password', { current_password, new_password }),
+  setPassword: (new_password: string) =>
+    api.post<{ message: string }>('/auth/set-password', { new_password }),
   logout: () =>
     api.post<{ message: string }>('/auth/logout', {}),
 }
@@ -343,7 +366,7 @@ export const authApi = {
 export const documentsApi = {
   list: (page = 1, pageSize = 20) =>
     api.get<{ items: DocumentItem[]; total: number; page: number; page_size: number }>(
-      '/documents/', { params: { page, page_size: pageSize } }
+      '/documents', { params: { page, page_size: pageSize } }
     ),
   get: (id: string) => api.get<DocumentItem>(`/documents/${id}`),
   upload: (file: File, title?: string, onUploadProgress?: (percent: number) => void) => {
@@ -467,6 +490,11 @@ export const socialChatApi = {
     api.get<{ items: SocialChatRoom[]; total: number }>('/social-chat/rooms'),
   createRoom: (data: { name: string; description?: string; member_ids?: string[] }) =>
     api.post<SocialChatRoom>('/social-chat/rooms', data),
+  addMember: (roomId: string, email: string) =>
+    api.post<SocialChatRoom>(`/social-chat/rooms/${roomId}/members`, { email }),
+  renameRoom: (roomId: string, name: string) =>
+    api.patch<SocialChatRoom>(`/social-chat/rooms/${roomId}`, { name }),
+  deleteRoom: (roomId: string) => api.delete(`/social-chat/rooms/${roomId}`),
   directMessage: (otherUserId: string) =>
     api.post<SocialChatRoom>(`/social-chat/direct/${otherUserId}`),
   listMessages: (roomId: string, limit = 50, before?: string) =>
@@ -501,14 +529,22 @@ export const studyApi = {
 }
 
 export const adminApi = {
-  listUsers: (page = 1, pageSize = 20) =>
-    api.get('/admin/users', { params: { page, page_size: pageSize } }),
+  listUsers: (page = 1, pageSize = 20, search?: string) =>
+    api.get('/admin/users', {
+      params: {
+        page,
+        page_size: pageSize,
+        ...(search && search.trim() ? { search: search.trim() } : {}),
+      },
+    }),
   createUser: (data: { email: string; password: string; full_name?: string; role: string }) =>
     api.post('/admin/users', data),
   updateUser: (userId: string, data: { full_name?: string; role?: string; is_active?: boolean }) =>
     api.put(`/admin/users/${userId}`, data),
   deleteUser: (userId: string) =>
     api.delete(`/admin/users/${userId}`),
+  listAuditLogs: (params?: { action?: string; target_type?: string; page?: number; page_size?: number }) =>
+    api.get('/admin/audit-logs', { params }),
   listAllCourses: (params?: { page?: number; page_size?: number; search?: string; status?: string }) =>
     api.get('/admin/courses', { params }),
   deleteCourse: (courseId: string) =>

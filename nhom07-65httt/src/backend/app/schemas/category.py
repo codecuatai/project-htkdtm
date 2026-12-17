@@ -9,7 +9,7 @@ class CategoryBase(BaseModel):
     slug: str = Field(max_length=100)
     description: str | None = None
     icon: str | None = None
-    image_url: str | None = None
+    image_url: str | None = Field(default=None, max_length=500)
     parent_id: UUID | None = None
 
 
@@ -21,7 +21,7 @@ class CategoryUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=100)
     description: str | None = None
     icon: str | None = None
-    image_url: str | None = None
+    image_url: str | None = Field(default=None, max_length=500)
 
 
 class CategoryResponse(CategoryBase):
@@ -38,6 +38,7 @@ class CategoryTreeResponse(BaseModel):
     description: str | None = None
     icon: str | None = None
     image_url: str | None = None
-    children: list["CategoryTreeResponse"] = []
+    parent_id: UUID | None = None
+    children: list["CategoryTreeResponse"] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

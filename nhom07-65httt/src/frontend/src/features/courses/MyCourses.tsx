@@ -3,8 +3,21 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { ArrowRight, BookOpen, CheckCircle2, Clock, GraduationCap, PlayCircle, Search } from 'lucide-react'
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  GraduationCap,
+  Lock,
+  Pin,
+  PinOff,
+  PlayCircle,
+  Search,
+} from 'lucide-react'
 import { enrollmentsApi, type Enrollment } from '../../services/api'
+import { cn } from '../../utils/cn'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -13,8 +26,75 @@ import { Input } from '../../components/ui/Input'
 import { Progress } from '../../components/ui/Progress'
 import { Skeleton } from '../../components/ui/Skeleton'
 
-type CourseFilter = 'all' | 'not-started' | 'in-progress' | 'completed'
-type CourseSort = 'recent' | 'progress-desc' | 'progress-asc' | 'title'
+export type CourseFilter = 'all' | 'not-started' | 'in-progress' | 'completed' | 'locked'
+export type CourseSort = 'recent' | 'progress-desc' | 'progress-asc' | 'title'
+
+export const PINNED_COURSES_STORAGE_KEY = 'smartedu_pinned_my_courses'
+
+export interface MyCoursesStats {
+  total: number
+  all: number
+  notStarted: number
+  inProgress: number
+  completed: number
+  locked: number
+  avgProgress: number
+}
+
+export interface FilterEnrollmentsOptions {
+  filter?: CourseFilter
+  query?: string
+  sortBy?: CourseSort
+  pinnedIds?: string[]
+}
+
+function normalizePinnedIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of ids) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim()
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed)
+        result.push(trimmed)
+      }
+    }
+  }
+  return result
+}
+
+export function getPinnedCourseIds(): string[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(PINNED_COURSES_STORAGE_KEY)
+    if (!raw) return []
+    return normalizePinnedIds(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
+export function savePinnedCourseIds(ids: string[]): string[] {
+  const normalized = normalizePinnedIds(ids)
+  if (typeof window === 'undefined') return normalized
+  try {
+    window.localStorage.setItem(PINNED_COURSES_STORAGE_KEY, JSON.stringify(normalized))
+  } catch {
+    // ignore storage quota/private mode errors
+  }
+  return normalized
+}
+
+export function togglePinnedCourseId(courseId: string, currentIds?: string[]): string[] {
+  const trimmed = typeof courseId === 'string' ? courseId.trim() : ''
+  const base = Array.isArray(currentIds) ? normalizePinnedIds(currentIds) : getPinnedCourseIds()
+  if (!trimmed) return base
+  const next = base.includes(trimmed)
+    ? base.filter((id) => id !== trimmed)
+    : [trimmed, ...base]
+  return savePinnedCourseIds(next)
+}
 
 function formatDate(dateStr: string | null) {
   if (!dateStr) return 'Không có ngày'
@@ -33,10 +113,98 @@ function getCourseProgress(enrollment: Enrollment) {
   return Math.round(enrollment.progress_percent || 0)
 }
 
-function getEnrollmentState(enrollment: Enrollment): CourseFilter {
+function isEnrollmentUnlocked(enrollment: Enrollment): boolean {
+  const status = String(enrollment.status || '').toLowerCase()
+  return status === 'active' || status === 'completed'
+}
+
+function getEnrollmentState(enrollment: Enrollment): Exclude<CourseFilter, 'all'> {
+  if (!isEnrollmentUnlocked(enrollment)) return 'locked'
   if (enrollment.status === 'completed' || getCourseProgress(enrollment) >= 100) return 'completed'
   if (getCourseProgress(enrollment) === 0) return 'not-started'
   return 'in-progress'
+}
+
+export function calculateMyCoursesStats(enrollments: Enrollment[]): MyCoursesStats {
+  if (!Array.isArray(enrollments) || enrollments.length === 0) {
+    return {
+      total: 0,
+      all: 0,
+      notStarted: 0,
+      inProgress: 0,
+      completed: 0,
+      locked: 0,
+      avgProgress: 0,
+    }
+  }
+
+  let notStarted = 0
+  let inProgress = 0
+  let completed = 0
+  let locked = 0
+  let unlockedCount = 0
+  let unlockedProgressSum = 0
+
+  for (const item of enrollments) {
+    const state = getEnrollmentState(item)
+    if (state === 'not-started') notStarted += 1
+    else if (state === 'in-progress') inProgress += 1
+    else if (state === 'completed') completed += 1
+    else locked += 1
+
+    if (isEnrollmentUnlocked(item)) {
+      unlockedCount += 1
+      unlockedProgressSum += getCourseProgress(item)
+    }
+  }
+
+  const avgProgress = unlockedCount > 0 ? Math.round(unlockedProgressSum / unlockedCount) : 0
+
+  return {
+    total: enrollments.length,
+    all: enrollments.length,
+    notStarted,
+    inProgress,
+    completed,
+    locked,
+    avgProgress,
+  }
+}
+
+export function filterAndSortEnrollments(
+  enrollments: Enrollment[],
+  options: FilterEnrollmentsOptions = {}
+): Enrollment[] {
+  if (!Array.isArray(enrollments) || enrollments.length === 0) return []
+
+  const filter: CourseFilter = options.filter ?? 'all'
+  const normalizedQuery = (options.query ?? '').trim().toLowerCase()
+  const sortBy: CourseSort = options.sortBy ?? 'recent'
+  const pinnedSet = new Set(normalizePinnedIds(options.pinnedIds ?? []))
+
+  const filtered = enrollments.filter((enrollment) => {
+    const matchesTab = filter === 'all' || getEnrollmentState(enrollment) === filter
+    if (!matchesTab) return false
+    if (!normalizedQuery) return true
+
+    return [getCourseTitle(enrollment), enrollment.course?.description, enrollment.lecturer_name].some(
+      (value) => typeof value === 'string' && value.toLowerCase().includes(normalizedQuery)
+    )
+  })
+
+  return [...filtered].sort((a, b) => {
+    const aPinned = pinnedSet.has(a.course_id)
+    const bPinned = pinnedSet.has(b.course_id)
+    if (aPinned !== bPinned) return aPinned ? -1 : 1
+
+    if (sortBy === 'progress-desc') return getCourseProgress(b) - getCourseProgress(a)
+    if (sortBy === 'progress-asc') return getCourseProgress(a) - getCourseProgress(b)
+    if (sortBy === 'title') return getCourseTitle(a).localeCompare(getCourseTitle(b), 'vi')
+
+    const timeA = a.enrolled_at ? new Date(a.enrolled_at).getTime() : 0
+    const timeB = b.enrolled_at ? new Date(b.enrolled_at).getTime() : 0
+    return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0)
+  })
 }
 
 export function MyCourses() {
@@ -45,6 +213,7 @@ export function MyCourses() {
   const [query, setQuery] = useState('')
   const [activeTab, setActiveTab] = useState<CourseFilter>('all')
   const [sortBy, setSortBy] = useState<CourseSort>('recent')
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => getPinnedCourseIds())
 
   const loadEnrollments = useCallback(async () => {
     setLoading(true)
@@ -62,26 +231,14 @@ export function MyCourses() {
     loadEnrollments()
   }, [loadEnrollments])
 
-  const counts = useMemo(() => {
-    const notStarted = enrollments.filter((item) => getEnrollmentState(item) === 'not-started').length
-    const inProgress = enrollments.filter((item) => getEnrollmentState(item) === 'in-progress').length
-    const completed = enrollments.filter((item) => getEnrollmentState(item) === 'completed').length
-    const avgProgress = enrollments.length
-      ? Math.round(enrollments.reduce((sum, item) => sum + getCourseProgress(item), 0) / enrollments.length)
-      : 0
-
-    return {
-      all: enrollments.length,
-      notStarted,
-      inProgress,
-      completed,
-      avgProgress,
-    }
-  }, [enrollments])
+  const counts = useMemo(() => calculateMyCoursesStats(enrollments), [enrollments])
 
   const continueEnrollment = useMemo(() => {
     return [...enrollments]
-      .filter((item) => getEnrollmentState(item) !== 'completed')
+      .filter((item) => {
+        const state = getEnrollmentState(item)
+        return state === 'in-progress' || state === 'not-started'
+      })
       .sort((a, b) => {
         const aProgress = getCourseProgress(a)
         const bProgress = getCourseProgress(b)
@@ -91,27 +248,26 @@ export function MyCourses() {
       })[0]
   }, [enrollments])
 
-  const filteredEnrollments = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
+  const filteredEnrollments = useMemo(
+    () =>
+      filterAndSortEnrollments(enrollments, {
+        filter: activeTab,
+        query,
+        sortBy,
+        pinnedIds,
+      }),
+    [activeTab, enrollments, pinnedIds, query, sortBy]
+  )
 
-    const filtered = enrollments.filter((enrollment) => {
-      const matchesTab = activeTab === 'all' || getEnrollmentState(enrollment) === activeTab
-      const matchesQuery = !normalizedQuery || [
-        getCourseTitle(enrollment),
-        getCourseDescription(enrollment),
-        enrollment.lecturer_name,
-      ].some((value) => value?.toLowerCase().includes(normalizedQuery))
+  const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
+  const pinnedVisibleCount = useMemo(
+    () => enrollments.filter((item) => pinnedSet.has(item.course_id)).length,
+    [enrollments, pinnedSet]
+  )
 
-      return matchesTab && matchesQuery
-    })
-
-    return filtered.sort((a, b) => {
-      if (sortBy === 'progress-desc') return getCourseProgress(b) - getCourseProgress(a)
-      if (sortBy === 'progress-asc') return getCourseProgress(a) - getCourseProgress(b)
-      if (sortBy === 'title') return getCourseTitle(a).localeCompare(getCourseTitle(b))
-      return new Date(b.enrolled_at).getTime() - new Date(a.enrolled_at).getTime()
-    })
-  }, [activeTab, enrollments, query, sortBy])
+  const handleTogglePin = (courseId: string) => {
+    setPinnedIds((prev) => togglePinnedCourseId(courseId, prev))
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -120,7 +276,8 @@ export function MyCourses() {
           <p className="text-sm font-medium text-primary">Không gian học tập</p>
           <h1 className="mt-1 text-fluid-2xl font-bold text-foreground">Khóa Học Của Tôi</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Theo dõi các khóa học bạn đã ghi danh, tiếp tục học tập và xem lại lộ trình đã hoàn thành.
+            Nội dung học chỉ mở sau khi hệ thống xác nhận ghi danh hợp lệ. Hoàn thành bài bắt buộc và đạt mốc Quiz cuối khóa{' '}
+            <strong className="text-foreground">70/100</strong> để nhận huy hiệu hoàn thành.
           </p>
         </div>
         <Link href="/app/student/browse">
@@ -131,11 +288,20 @@ export function MyCourses() {
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric icon={<BookOpen />} label="Đã ghi danh" value={counts.all} />
+        <Metric icon={<BookOpen />} label="Đã ghi danh" value={counts.total} />
         <Metric icon={<PlayCircle />} label="Đang học" value={counts.inProgress} />
         <Metric icon={<CheckCircle2 />} label="Đã hoàn thành" value={counts.completed} />
         <Metric icon={<GraduationCap />} label="Tiến độ trung bình" value={`${counts.avgProgress}%`} />
       </div>
+
+      {!loading && pinnedVisibleCount > 0 && (
+        <div className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2 text-xs text-foreground">
+          <Pin className="h-3.5 w-3.5 text-primary shrink-0" />
+          <span>
+            Đang ghim <strong>{pinnedVisibleCount}</strong> khóa học ưu tiên lên đầu danh sách.
+          </span>
+        </div>
+      )}
 
       {!loading && continueEnrollment && (
         <ContinueLearningHero enrollment={continueEnrollment} />
@@ -154,7 +320,9 @@ export function MyCourses() {
                 aria-label="Tìm kiếm khóa học đã ghi danh"
                 className="sm:w-72"
               />
-              <label className="sr-only" htmlFor="course-sort">Sắp xếp khóa học</label>
+              <label className="sr-only" htmlFor="course-sort">
+                Sắp xếp khóa học
+              </label>
               <select
                 id="course-sort"
                 value={sortBy}
@@ -196,17 +364,22 @@ export function MyCourses() {
                   ? 'Khám phá danh mục và ghi danh vào một khóa học để bắt đầu học tập.'
                   : 'Các khóa học thuộc trạng thái này sẽ xuất hiện tại đây.'
             }
-            action={(
+            action={
               <Link href="/app/student/browse">
                 <Button>Khám phá khóa học</Button>
               </Link>
-            )}
+            }
             className="m-4"
           />
         ) : (
           <div className="grid gap-4 p-4 lg:grid-cols-2">
             {filteredEnrollments.map((enrollment) => (
-              <EnrollmentCard key={enrollment.id} enrollment={enrollment} />
+              <EnrollmentCard
+                key={enrollment.id}
+                enrollment={enrollment}
+                isPinned={pinnedSet.has(enrollment.course_id)}
+                onTogglePin={() => handleTogglePin(enrollment.course_id)}
+              />
             ))}
           </div>
         )}
@@ -235,7 +408,7 @@ function FilterPills({
   onChange,
 }: {
   activeTab: CourseFilter
-  counts: { all: number; notStarted: number; inProgress: number; completed: number; avgProgress: number }
+  counts: { all: number; notStarted: number; inProgress: number; completed: number; locked: number }
   onChange: (filter: CourseFilter) => void
 }) {
   const filters: Array<{ id: CourseFilter; label: string; count: number }> = [
@@ -243,6 +416,7 @@ function FilterPills({
     { id: 'not-started', label: 'Chưa bắt đầu', count: counts.notStarted },
     { id: 'in-progress', label: 'Đang học', count: counts.inProgress },
     { id: 'completed', label: 'Đã hoàn thành', count: counts.completed },
+    ...(counts.locked > 0 ? [{ id: 'locked' as const, label: 'Chờ thanh toán', count: counts.locked }] : []),
   ]
 
   return (
@@ -297,7 +471,9 @@ function ContinueLearningHero({ enrollment }: { enrollment: Enrollment }) {
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">Tiếp tục bài học</p>
             <h2 className="mt-1 line-clamp-2 text-lg font-semibold text-foreground">{title}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Tiếp tục bài học gần nhất để duy trì nhịp độ học tập của bạn.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Tiếp tục bài học gần nhất để duy trì nhịp độ học tập của bạn.
+            </p>
             <div className="mt-3 max-w-md">
               <div className="mb-1 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Tiến độ</span>
@@ -317,51 +493,122 @@ function ContinueLearningHero({ enrollment }: { enrollment: Enrollment }) {
   )
 }
 
-function EnrollmentCard({ enrollment }: { enrollment: Enrollment }) {
+function EnrollmentCard({
+  enrollment,
+  isPinned,
+  onTogglePin,
+}: {
+  enrollment: Enrollment
+  isPinned: boolean
+  onTogglePin: () => void
+}) {
   const progress = getCourseProgress(enrollment)
   const state = getEnrollmentState(enrollment)
+  const unlocked = isEnrollmentUnlocked(enrollment)
   const title = getCourseTitle(enrollment)
   const thumbnail = enrollment.course?.thumbnail_url || enrollment.course_thumbnail
 
   return (
-    <Card padding="responsive" interactive className="group">
+    <Card
+      padding="responsive"
+      interactive={unlocked}
+      className={cn('group', isPinned && 'border-primary/50 ring-1 ring-primary/25')}
+    >
       <div className="flex flex-col gap-4 sm:flex-row">
         <Link
           href={`/app/student/courses/${enrollment.course_id}`}
-          className="flex h-32 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-primary/10 to-accent/10 sm:h-28 sm:w-40"
+          className="relative flex h-32 w-full shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-primary/10 to-accent/10 sm:h-28 sm:w-40"
         >
           {thumbnail ? (
-            <img src={thumbnail} alt={title} className="h-full w-full object-cover transition duration-200 group-hover:scale-105" />
+            <img
+              src={thumbnail}
+              alt={title}
+              className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
+            />
           ) : (
             <BookOpen className="h-9 w-9 text-primary" />
+          )}
+          {!unlocked && (
+            <div className="absolute inset-0 flex items-center justify-center bg-background/75 backdrop-blur-[1px]">
+              <Lock className="h-6 w-6 text-amber-600" />
+            </div>
           )}
         </Link>
 
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <Link
-                href={`/app/student/courses/${enrollment.course_id}`}
-                className="line-clamp-1 font-semibold text-foreground transition hover:text-primary"
-              >
-                {title}
-              </Link>
-              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{getCourseDescription(enrollment)}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Link
+                  href={`/app/student/courses/${enrollment.course_id}`}
+                  className="line-clamp-1 font-semibold text-foreground transition hover:text-primary"
+                >
+                  {title}
+                </Link>
+                {isPinned && <Badge variant="primary" label="Đã ghim" />}
+              </div>
+              <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                {unlocked
+                  ? getCourseDescription(enrollment)
+                  : 'Khóa học đang bị khóa nội dung do chưa xác nhận thanh toán hợp lệ từ hệ thống.'}
+              </p>
             </div>
-            <Badge
-              variant={state === 'completed' ? 'success' : state === 'in-progress' ? 'primary' : 'default'}
-              label={state === 'not-started' ? 'Chưa bắt đầu' : state === 'in-progress' ? 'Đang học' : 'Đã hoàn thành'}
-              className="shrink-0"
-            />
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onTogglePin}
+                aria-label={isPinned ? `Bỏ ghim ${title}` : `Ghim ${title}`}
+                title={isPinned ? 'Bỏ ghim khóa học' : 'Ghim khóa học lên đầu'}
+                className={cn(
+                  'inline-flex h-7 w-7 items-center justify-center rounded-md border transition',
+                  isPinned
+                    ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/20'
+                    : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                )}
+              >
+                {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              </button>
+              <Badge
+                variant={
+                  state === 'completed'
+                    ? 'success'
+                    : state === 'in-progress'
+                      ? 'primary'
+                      : state === 'locked'
+                        ? 'warning'
+                        : 'default'
+                }
+                label={
+                  state === 'locked'
+                    ? 'Chưa thanh toán'
+                    : state === 'not-started'
+                      ? 'Chưa bắt đầu'
+                      : state === 'in-progress'
+                        ? 'Đang học'
+                        : 'Đã hoàn thành'
+                }
+                className="shrink-0"
+              />
+            </div>
           </div>
 
-          <div className="mt-4">
-            <div className="mb-1 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Tiến độ</span>
-              <span className="font-medium text-foreground">{progress}%</span>
+          {unlocked ? (
+            <div className="mt-4">
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <span className="text-muted-foreground flex items-center gap-1">
+                  {state === 'completed' && <Award className="h-3.5 w-3.5 text-emerald-500" />}
+                  Tiến độ
+                </span>
+                <span className="font-medium text-foreground">{progress}%</span>
+              </div>
+              <Progress value={progress} />
             </div>
-            <Progress value={progress} />
-          </div>
+          ) : (
+            <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>Nội dung bài học bị ẩn cho đến khi thanh toán được xác minh.</span>
+            </div>
+          )}
 
           <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -370,11 +617,21 @@ function EnrollmentCard({ enrollment }: { enrollment: Enrollment }) {
             </div>
             <div className="flex gap-2">
               <Link href={`/app/student/courses/${enrollment.course_id}`}>
-                <Button variant="outline" size="sm">Chi tiết</Button>
+                <Button variant="outline" size="sm">
+                  Chi tiết
+                </Button>
               </Link>
-              {state !== 'completed' && (
+              {unlocked ? (
                 <Link href={`/app/student/courses/${enrollment.course_id}/learn`}>
-                  <Button size="sm">{progress === 0 ? 'Bắt đầu' : 'Tiếp tục'}</Button>
+                  <Button size="sm">
+                    {state === 'completed' ? 'Xem lại' : progress === 0 ? 'Bắt đầu' : 'Tiếp tục'}
+                  </Button>
+                </Link>
+              ) : (
+                <Link href="/app/student/cart">
+                  <Button size="sm" variant="primary">
+                    Thanh toán ngay
+                  </Button>
                 </Link>
               )}
             </div>

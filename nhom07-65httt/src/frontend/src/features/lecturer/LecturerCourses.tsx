@@ -13,6 +13,7 @@ import { Modal } from '../../components/ui/Modal'
 import { useLecturerCourses } from '../../hooks/useLecturerCourses'
 import { categoriesApi } from '../../services/api'
 import type { Course, Category } from '../../services/api'
+import { categoryIconFor } from '../../utils/categoryIcon'
 
 export function LecturerCourses() {
   const router = useRouter()
@@ -45,6 +46,22 @@ export function LecturerCourses() {
     fetchCourses()
   }
 
+  const formatJsonList = (raw: string | null | undefined, separator: string) => {
+    if (!raw) return ''
+    const trimmed = raw.trim()
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item).trim()).filter(Boolean).join(separator)
+        }
+      } catch {
+        // Fallback to raw text
+      }
+    }
+    return raw
+  }
+
   const openEditModal = (course: Course) => {
     setSelectedCourse(course)
     setEditCourse({
@@ -55,8 +72,8 @@ export function LecturerCourses() {
       level: course.level || '',
       language: course.language || '',
       requirements: course.requirements || '',
-      learning_outcomes: course.learning_outcomes || '',
-      tags: course.tags || '',
+      learning_outcomes: formatJsonList(course.learning_outcomes, '\n'),
+      tags: formatJsonList(course.tags, ', '),
     })
     setShowEditModal(true)
   }
@@ -77,13 +94,24 @@ export function LecturerCourses() {
   }
 
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'published': return <Badge variant="success" label="Đã xuất bản" />
-      case 'draft': return <Badge variant="warning" label="Bản nháp" />
-      case 'archived': return <Badge variant="default" label="Đã lưu trữ" />
-      default: return <Badge variant="default" label={status} />
+  const getStatusBadge = (course: Course) => {
+    if (course.status === 'archived') return <Badge variant="default" label="Đã lưu trữ" />
+    if (course.status === 'rejected' || course.approval_status === 'rejected') {
+      return <Badge variant="error" label="Bị từ chối duyệt" />
     }
+    if (course.approval_status === 'approved' && course.status === 'published') {
+      return <Badge variant="success" label="Đã duyệt mở bán" />
+    }
+    if (course.approval_status === 'pending_review' || course.status === 'pending_review') {
+      return <Badge variant="primary" label="Chờ Admin duyệt" />
+    }
+    if (course.status === 'published') {
+      return <Badge variant="warning" label="Cần gửi duyệt" />
+    }
+    if (course.status === 'draft' || course.approval_status === 'draft') {
+      return <Badge variant="warning" label="Bản nháp" />
+    }
+    return <Badge variant="default" label={course.status} />
   }
 
   const openCourseWorkspace = (courseId: string) => {
@@ -183,7 +211,7 @@ export function LecturerCourses() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3">{getStatusBadge(course.status)}</td>
+                      <td className="px-4 py-3">{getStatusBadge(course)}</td>
                       <td className="px-4 py-3 text-sm font-medium">
                         {course.price === 0 ? 'Miễn phí' : `${new Intl.NumberFormat('vi-VN').format(course.price)} đ`}
                       </td>
@@ -248,7 +276,7 @@ export function LecturerCourses() {
               <Select
                 value={newCourse.category_id}
                 onChange={(v) => setNewCourse({ ...newCourse, category_id: v })}
-                options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                options={categories.map((cat) => ({ value: cat.id, label: `${categoryIconFor(cat.name, '', cat.icon)} ${cat.name}` }))}
                 placeholder="Chọn danh mục"
                 className="mt-1"
               />
@@ -283,7 +311,7 @@ export function LecturerCourses() {
                 <Select
                   value={editCourse.category_id}
                   onChange={(v) => setEditCourse({ ...editCourse, category_id: v })}
-                  options={categories.map((cat) => ({ value: cat.id, label: cat.name }))}
+                  options={categories.map((cat) => ({ value: cat.id, label: `${categoryIconFor(cat.name, '', cat.icon)} ${cat.name}` }))}
                   className="mt-1.5"
                 />
               </div>

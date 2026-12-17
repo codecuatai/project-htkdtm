@@ -10,12 +10,21 @@ class CategoryService:
     def __init__(self, repo: CategoryRepository):
         self.repo = repo
 
-    async def create(self, name: str, slug: str, description: str | None = None, icon: str | None = None, parent_id: UUID | None = None) -> Category:
+    async def create(
+        self,
+        name: str,
+        slug: str,
+        description: str | None = None,
+        icon: str | None = None,
+        image_url: str | None = None,
+        parent_id: UUID | None = None,
+    ) -> Category:
         category = Category(
             name=name,
             slug=slug,
             description=description,
             icon=icon,
+            image_url=image_url,
             parent_id=parent_id,
         )
         return await self.repo.create(category)
@@ -30,14 +39,18 @@ class CategoryService:
         return await self.repo.get_all()
 
     async def get_tree(self) -> list[Category]:
-        return await self.repo.get_with_children()
+        # Return flat rows; the API builds the nested response in memory so
+        # async SQLAlchemy never attempts a lazy relationship load per node.
+        return await self.repo.get_all()
 
     async def update(
         self,
         category_id: UUID,
         name: str | None = None,
         description: str | None = None,
-        icon: str | None = None
+        icon: str | None = None,
+        image_url: str | None = None,
+        update_image_url: bool = False,
     ) -> Category | None:
         category = await self.repo.get_by_id(category_id)
         if not category:
@@ -49,6 +62,8 @@ class CategoryService:
             category.description = description
         if icon is not None:
             category.icon = icon
+        if update_image_url:
+            category.image_url = image_url
 
         return await self.repo.update(category)
 

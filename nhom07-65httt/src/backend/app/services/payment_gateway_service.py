@@ -4,8 +4,9 @@ import hashlib
 import hmac
 import urllib.parse
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.core.config import settings
 
@@ -32,7 +33,7 @@ class VNPayService:
         self.vnp_url = settings.VNPAY_URL
         self.merchant_id = settings.VNPAY_MERCHANT_ID
         self.hash_secret = settings.VNPAY_HASH_SECRET
-        self.return_url = settings.VNPAY_RETURN_URL if settings.VNPAY_RETURN_URL and "localhost" not in settings.VNPAY_RETURN_URL else f"{settings.FRONTEND_URL}/payment/return"
+        self.return_url = settings.VNPAY_RETURN_URL
 
     def create_payment_url(
         self,
@@ -53,30 +54,29 @@ class VNPayService:
                     "token": token,
                 })
                 return f"{settings.FRONTEND_URL}/payment/mock-gateway?{query}"
-            raise RuntimeError("VNPay is not configured")
+            raise RuntimeError("VNPAY merchant credentials are not configured")
+        now_vn = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         params = {
             "vnp_Version": "2.1.0",
             "vnp_Command": "pay",
             "vnp_TmnCode": self.merchant_id,
             "vnp_Amount": str(amount * 100),
             "vnp_CurrCode": "VND",
+            "vnp_BankCode": settings.VNPAY_BANK_CODE,
             "vnp_TxnRef": transaction_id,
             "vnp_OrderInfo": order_info,
-            "vnp_OrderType": "education",
+            "vnp_OrderType": "other",
             "vnp_Locale": "vn",
             "vnp_ReturnUrl": self.return_url,
             "vnp_IpAddr": ip_address,
-            "vnp_CreateDate": datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S"),
+            "vnp_CreateDate": now_vn.strftime("%Y%m%d%H%M%S"),
+            "vnp_ExpireDate": (now_vn + timedelta(minutes=15)).strftime("%Y%m%d%H%M%S"),
         }
 
         sorted_params = dict(sorted(params.items()))
         query_string = urllib.parse.urlencode(sorted_params)
 
-        hash_data = hmac.new(
-            self.hash_secret.encode(),
-            query_string.encode(),
-            hashlib.sha256
-        ).hexdigest()
+        hash_data = hmac.new(self.hash_secret.encode(), query_string.encode(), hashlib.sha512).hexdigest()
 
         payment_url = f"{self.vnp_url}?{query_string}&vnp_SecureHash={hash_data}"
         return payment_url
@@ -90,23 +90,29 @@ class VNPayService:
         if self.hash_secret and secure_hash:
             sorted_params = dict(sorted(params_copy.items()))
             query_string = urllib.parse.urlencode(sorted_params)
-            expected_hash = hmac.new(
-                self.hash_secret.encode(),
-                query_string.encode(),
-                hashlib.sha256
-            ).hexdigest()
+            expected_hash = hmac.new(self.hash_secret.encode(), query_string.encode(), hashlib.sha512).hexdigest()
             is_valid = hmac.compare_digest(str(secure_hash).lower(), str(expected_hash).lower())
         else:
             is_valid = False
 
-        response_code = params.get("vnp_ResponseCode", "99")
+        if params.get("vnp_TmnCode") != self.merchant_id:
+            is_valid = False
 
+        response_code = params.get("vnp_ResponseCode", "99")
+        try:
+            amount_vnd = int(params.get("vnp_Amount", 0)) // 100
+        except (TypeError, ValueError):
+            amount_vnd = 0
+
+        response_code = params.get("vnp_ResponseCode", "99")
+        transaction_status = params.get("vnp_TransactionStatus", response_code)
         return {
             "is_valid": is_valid,
-            "is_success": response_code == "00",
+            "is_success": response_code == "00" and transaction_status == "00",
             "transaction_id": params.get("vnp_TxnRef"),
-            "amount": int(params.get("vnp_Amount", 0)) / 100,
+            "amount": amount_vnd,
             "response_code": response_code,
+            "transaction_status": transaction_status,
             "message": self._get_response_message(response_code),
             "bank_code": params.get("vnp_BankCode"),
             "pay_date": params.get("vnp_PayDate"),
@@ -138,6 +144,7 @@ class MoMoService:
         self.access_key = settings.MOMO_ACCESS_KEY
         self.secret_key = settings.MOMO_SECRET_KEY
         self.return_url = settings.MOMO_RETURN_URL if settings.MOMO_RETURN_URL and "localhost" not in settings.MOMO_RETURN_URL else f"{settings.FRONTEND_URL}/payment/return"
+        self.ipn_url = settings.MOMO_IPN_URL
 
     async def create_payment_url(
         self,
@@ -162,7 +169,10 @@ class MoMoService:
                     "token": token,
                 })
                 return f"{settings.FRONTEND_URL}/payment/mock-gateway?{query}"
-            raise RuntimeError("MoMo is not configured")
+            raise RuntimeError("MoMo merchant credentials are not configured")
+
+        if not self.ipn_url.startswith("https://"):
+            raise RuntimeError("MOMO_IPN_URL must be a public HTTPS URL for payment notifications")
 
         request_id = str(uuid.uuid4())
         order_id = transaction_id
@@ -171,7 +181,7 @@ class MoMoService:
         # Format string raw_data for MoMo V2 signature (sorted alphabetically)
         raw_data = (
             f"accessKey={self.access_key}&amount={amount}&extraData=&"
-            f"ipnUrl={self.return_url}&orderId={order_id}&orderInfo={order_info}&"
+            f"ipnUrl={self.ipn_url}&orderId={order_id}&orderInfo={order_info}&"
             f"partnerCode={self.partner_code}&redirectUrl={self.return_url}&"
             f"requestId={request_id}&requestType={request_type}"
         )
@@ -193,7 +203,7 @@ class MoMoService:
             "orderId": order_id,
             "orderInfo": order_info,
             "redirectUrl": self.return_url,
-            "ipnUrl": self.return_url,
+            "ipnUrl": self.ipn_url,
             "requestType": request_type,
             "extraData": "",
             "signature": signature,
@@ -221,7 +231,7 @@ class MoMoService:
         received_signature = params.get("signature", "")
 
         raw_data = (
-            f"access_key={self.access_key}&amount={params.get('amount')}&"
+            f"accessKey={self.access_key}&amount={params.get('amount')}&"
             f"extraData={params.get('extraData', '')}&message={params.get('message', '')}&"
             f"orderId={params.get('orderId')}&orderInfo={params.get('orderInfo', '')}&"
             f"partnerCode={self.partner_code}&requestId={params.get('requestId')}&"
@@ -239,7 +249,11 @@ class MoMoService:
         else:
             is_valid = False
 
-        result_code = params.get("resultCode", 99)
+        raw_result_code = params.get("resultCode", 99)
+        try:
+            result_code = int(raw_result_code)
+        except (TypeError, ValueError):
+            result_code = 99
 
         return {
             "is_valid": is_valid,

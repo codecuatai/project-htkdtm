@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -142,7 +142,10 @@ class QuizAttempt(Base):
     score: Mapped[Optional[float]] = mapped_column(Integer)
     max_score: Mapped[Optional[float]] = mapped_column(Integer)
     passed: Mapped[Optional[bool]] = mapped_column(Boolean)
-    answers_detail: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONB, nullable=True)
+    answers_detail: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=True,
+    )
     started_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
 

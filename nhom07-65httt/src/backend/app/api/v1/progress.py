@@ -123,13 +123,24 @@ async def update_lesson_progress(
     if enrollment.student_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
 
-    if enrollment.status not in {"active", "completed"} or enrollment.payment_status != "paid":
+    if enrollment.status not in {"active", "completed"} or enrollment.payment_status not in {"paid", "completed"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Enrollment is not active")
+
+    # Verify lesson belongs to enrollment's course (prevents cross-course IDOR)
+    lesson_check = (
+        await db.execute(
+            select(Lesson.id)
+            .join(Section, Lesson.section_id == Section.id)
+            .where(Lesson.id == lesson_id, Section.course_id == enrollment.course_id)
+        )
+    ).scalar_one_or_none()
+    if lesson_check is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lesson not found in this course")
 
     lesson_progress_repo = LessonProgressRepository(db)
     lp = await lesson_progress_repo.update_or_create(enrollment_id, lesson_id, payload.completed)
 
-    # Recalculate overall progress and persist it
+    # Recalculate overall progress and sync course completion (>= 70/100 quiz rule)
     material_repo = CourseMaterialRepository(db)
     progress_repo = ProgressRepository(db)
     progress_service = ProgressService(progress_repo, material_repo, enrollment_repo)
@@ -137,6 +148,7 @@ async def update_lesson_progress(
     completed_lesson_ids = await lesson_progress_repo.get_completed_lesson_ids(enrollment_id)
     completed_lessons = len(completed_lesson_ids)
     await progress_service.get_course_completion_percent(enrollment_id, total_lessons, completed_lessons)
+    await progress_service.sync_enrollment_completion(enrollment_id, total_lessons, completed_lessons)
 
     return LessonProgressResponse.model_validate(lp)
 
@@ -159,7 +171,7 @@ async def update_material_progress(
     if enrollment.student_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
 
-    if enrollment.status not in {"active", "completed"} or enrollment.payment_status != "paid":
+    if enrollment.status not in {"active", "completed"} or enrollment.payment_status not in {"paid", "completed"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Enrollment is not active")
 
     material_repo = CourseMaterialRepository(db)
@@ -177,5 +189,11 @@ async def update_material_progress(
         completion_percent=payload.completion_percent,
         last_position=payload.last_position,
     )
+
+    lesson_progress_repo = LessonProgressRepository(db)
+    total_lessons = await _count_lessons_by_course(db, enrollment.course_id)
+    completed_lessons = len(await lesson_progress_repo.get_completed_lesson_ids(enrollment_id))
+    await progress_service.get_course_completion_percent(enrollment_id, total_lessons, completed_lessons)
+    await progress_service.sync_enrollment_completion(enrollment_id, total_lessons, completed_lessons)
 
     return _to_progress_response(progress)

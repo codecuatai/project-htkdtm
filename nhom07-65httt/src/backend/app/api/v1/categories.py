@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import RedisCache
@@ -35,16 +36,30 @@ def _to_response(category) -> CategoryResponse:
     )
 
 
-def _to_tree_response(category) -> CategoryTreeResponse:
-    return CategoryTreeResponse(
-        id=category.id,
-        name=category.name,
-        slug=category.slug,
-        description=category.description,
-        icon=category.icon,
-        image_url=category.image_url,
-        children=[_to_tree_response(c) for c in category.children] if hasattr(category, 'children') else [],
-    )
+def _to_tree_response(categories) -> list[CategoryTreeResponse]:
+    """Build a category tree from flat rows without triggering async lazy loads."""
+    nodes = {
+        category.id: CategoryTreeResponse(
+            id=category.id,
+            name=category.name,
+            slug=category.slug,
+            description=category.description,
+            icon=category.icon,
+            image_url=category.image_url,
+            parent_id=category.parent_id,
+            children=[],
+        )
+        for category in categories
+    }
+    roots = []
+    for category in categories:
+        node = nodes[category.id]
+        parent = nodes.get(category.parent_id)
+        if parent is not None and parent.id != node.id:
+            parent.children.append(node)
+        else:
+            roots.append(node)
+    return roots
 
 
 @router.get("", response_model=list[CategoryResponse])
@@ -74,7 +89,7 @@ async def get_category_tree(
     repo = CategoryRepository(db)
     service = CategoryService(repo)
     categories = await service.get_tree()
-    response = [_to_tree_response(c) for c in categories]
+    response = _to_tree_response(categories)
     await cache.set(cache_key, [r.model_dump(mode="json") for r in response], ttl=settings.REDIS_CACHE_TTL_CATEGORIES)
     return response
 
@@ -104,17 +119,28 @@ async def create_category(
     repo = CategoryRepository(db)
     service = CategoryService(repo)
 
-    existing = await service.get_by_slug(payload.slug)
-    if existing:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Category slug already exists")
+    if await service.get_by_slug(payload.slug):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Đường dẫn danh mục đã tồn tại")
+    if await repo.get_by_name(payload.name.strip()):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tên danh mục đã tồn tại")
+    if payload.parent_id and not await service.get_by_id(payload.parent_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Danh mục cha không tồn tại")
 
-    category = await service.create(
-        name=payload.name,
-        slug=payload.slug,
-        description=payload.description,
-        icon=payload.icon,
-        parent_id=payload.parent_id,
-    )
+    try:
+        category = await service.create(
+            name=payload.name.strip(),
+            slug=payload.slug.strip(),
+            description=payload.description,
+            icon=payload.icon,
+            image_url=payload.image_url,
+            parent_id=payload.parent_id,
+        )
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tên hoặc đường dẫn danh mục đã được sử dụng",
+        ) from exc
     await RedisCache().delete_pattern("cache:categories:*")
     return _to_response(category)
 
@@ -135,6 +161,8 @@ async def update_category(
         name=payload.name,
         description=payload.description,
         icon=payload.icon,
+        image_url=payload.image_url,
+        update_image_url="image_url" in payload.model_fields_set,
     )
     if not category:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")

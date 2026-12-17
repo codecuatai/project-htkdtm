@@ -4,6 +4,8 @@ export interface AuthUser {
   full_name: string | null
   avatar_url: string | null
   role: string
+  oauth_provider?: string | null
+  has_password?: boolean
   created_at: string | null
   quota?: {
     storage_limit_mb: number
@@ -92,6 +94,7 @@ export interface SocialChatRoom {
   member_count: number
   last_message: string | null
   updated_at: string
+  can_manage: boolean
 }
 
 export interface SocialChatMessage {
@@ -141,7 +144,12 @@ export interface Course {
   category?: Category
   lecturer_id: string
   lecturer?: { id: string; full_name: string | null; avatar_url: string | null }
-  status: 'draft' | 'published' | 'archived'
+  status: 'draft' | 'pending_review' | 'published' | 'rejected' | 'archived'
+  offer_type?: 'INTERNAL' | 'EXTERNAL_REFERENCE'
+  approval_status?: 'draft' | 'pending_review' | 'approved' | 'rejected'
+  source_url?: string | null
+  dataset_version_id?: string | null
+  allowed_action?: 'buy' | 'external_redirect' | 'unavailable'
   level: string
   language: string
   requirements: string | null
@@ -522,6 +530,41 @@ export interface DashboardResponse {
   courses: DashboardCourseProgress[]
   stats: DashboardStats
   recent_activity: DashboardActivity[]
+}
+
+export interface StreakDayStatus {
+  date: string
+  label: string
+  active: boolean
+  is_today: boolean
+}
+
+export interface StreakMilestone {
+  days: number
+  title: string
+  unlocked: boolean
+  progress_percent: number
+}
+
+export interface StreakLeaderboardEntry {
+  rank: number
+  user_id: string
+  full_name: string
+  avatar_url: string | null
+  current_streak: number
+  longest_streak: number
+  weekly_activities: number
+  active_today: boolean
+  is_current_user: boolean
+}
+
+export interface StreakLeaderboardResponse {
+  scope: 'global' | 'friends'
+  total_students: number
+  me: StreakLeaderboardEntry
+  week_days: StreakDayStatus[]
+  milestones: StreakMilestone[]
+  leaderboard: StreakLeaderboardEntry[]
 }
 
 export interface AudioSummaryResponse {

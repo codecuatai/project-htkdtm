@@ -65,18 +65,38 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Could not seed default categories on startup: %s", exc)
 
-    # Synchronize AI keys to AI service on startup
+    # Seed a useful demo catalog when courses are missing. This makes a fresh
+    # local install usable immediately and repairs partially seeded databases.
     try:
-        from app.api.v1.admin import _sync_active_keys_to_ai_service
-        async with AsyncSessionLocal() as db:
-            await _sync_active_keys_to_ai_service(db)
-            logger.info("Synchronized active AI API keys to AI service on startup")
-    except Exception as exc:
-        logger.warning("Could not sync active AI API keys on startup: %s", exc)
+        from app.core.cache import RedisCache
+        from app.core.database import AsyncSessionLocal
+        from app.scripts.seed_smartedu_courses import seed_smartedu_data
 
-    # Periodic background task to persist AI key usage metrics to DB
+        async with AsyncSessionLocal() as db:
+            seed_result = await seed_smartedu_data(db)
+        if seed_result["created_courses"] or seed_result["updated_courses"]:
+            await RedisCache().delete_pattern("cache:courses:*")
+            logger.info(
+                "Demo catalog ready: %d added, %d repaired",
+                seed_result["created_courses"],
+                seed_result["updated_courses"],
+            )
+    except Exception as exc:
+        logger.warning("Could not seed demo courses on startup: %s", exc)
+
+    # Periodic background task to sync active AI keys on startup and persist usage metrics to DB
     import asyncio
     async def _periodic_key_usage_sync():
+        try:
+            from app.api.v1.admin import _sync_active_keys_to_ai_service
+            async with AsyncSessionLocal() as db:
+                await _sync_active_keys_to_ai_service(db)
+                logger.info("Synchronized active AI API keys to AI service on startup")
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            logger.warning("Could not sync active AI API keys on startup: %s", exc)
+
         while True:
             try:
                 await asyncio.sleep(60)
@@ -121,8 +141,15 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Internal-API-Key", "Range"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Internal-API-Key",
+        "Idempotency-Key",
+        "Range",
+    ],
     expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Disposition"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)

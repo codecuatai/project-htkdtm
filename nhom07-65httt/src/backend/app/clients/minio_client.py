@@ -84,9 +84,21 @@ class MinioClient:
                 return
             except Exception:
                 pass
-        file_path = LOCAL_STORAGE_DIR / clean_key
-        if file_path.exists():
+        file_path = self._resolve_safe_local_path(key)
+        if file_path and file_path.exists():
             file_path.unlink()
+
+    def _resolve_safe_local_path(self, key: str) -> Path | None:
+        """Resolve local storage path and block path traversal / absolute escapes."""
+        clean_key = key.replace(f"s3://{self.bucket}/", "").replace("file://", "").lstrip("/\\")
+        if not clean_key:
+            return None
+        base_dir = LOCAL_STORAGE_DIR.resolve()
+        candidate = (base_dir / clean_key).resolve()
+        if not candidate.is_relative_to(base_dir):
+            logger.warning("Blocked local storage path traversal attempt: %s", key)
+            return None
+        return candidate
 
     def get_file_bytes(self, key: str) -> bytes | None:
         """Download file content (bytes) from MinIO or local storage."""
@@ -102,8 +114,8 @@ class MinioClient:
             except Exception as e:
                 logger.warning("MinIO get_object failed: %s", e)
 
-        file_path = LOCAL_STORAGE_DIR / clean_key
-        if file_path.is_file():
+        file_path = self._resolve_safe_local_path(key)
+        if file_path and file_path.is_file():
             try:
                 return file_path.read_bytes()
             except Exception as e:
@@ -140,8 +152,8 @@ class MinioClient:
             except Exception as e:
                 logger.warning("MinIO range get_object failed: %s", e)
 
-        file_path = LOCAL_STORAGE_DIR / clean_key
-        if file_path.is_file():
+        file_path = self._resolve_safe_local_path(key)
+        if file_path and file_path.is_file():
             try:
                 total = file_path.stat().st_size
                 with open(file_path, "rb") as fh:
@@ -160,8 +172,8 @@ class MinioClient:
                 return int(self.client.stat_object(self.bucket, clean_key).size or 0)
             except Exception:
                 pass
-        file_path = LOCAL_STORAGE_DIR / clean_key
-        if file_path.is_file():
+        file_path = self._resolve_safe_local_path(key)
+        if file_path and file_path.is_file():
             try:
                 return file_path.stat().st_size
             except Exception:
