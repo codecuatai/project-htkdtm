@@ -49,6 +49,6 @@ CORS_OPTIONS = {
     "origins": list(dict.fromkeys([*_default_cors_origins, *_extra_cors_origins])),
 }
 OVERRIDE_HTTP_HEADERS = {"X-Frame-Options": "ALLOWALL"}
-SESSION_COOKIE_SAMESITE = "None"
 SESSION_COOKIE_SECURE = os.environ.get("SUPERSET_COOKIE_SECURE", "false").lower() == "true"
+SESSION_COOKIE_SAMESITE = "None" if SESSION_COOKIE_SECURE else "Lax"
 ENABLE_PROXY_FIX = os.environ.get("SUPERSET_ENABLE_PROXY_FIX", "false").lower() == "true"
