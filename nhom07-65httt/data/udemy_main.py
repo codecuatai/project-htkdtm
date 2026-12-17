@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from scraper.client import UdemyClient
 from scraper.config import Config
-from scraper.udemy_exporter import append_course_csv, count_course_rows, existing_course_urls, export_courses_csv
+from scraper.udemy_exporter import append_course_csv, count_course_rows, ensure_compatible_header, existing_course_urls, export_courses_csv
 from scraper.udemy_parser import discover_course_urls, discover_sitemap_entries, parse_course
 from pipeline.console import configure_utf8_console
 
@@ -73,6 +73,8 @@ def iter_listing_course_urls(client, config, existing_urls: set[str], limit: int
 def run(config: Config):
     if not config.source_authorized or not config.authorization_reference:
         raise PermissionError("Crawler Udemy đang bị khóa vì chưa có văn bản cho phép; chưa gửi request nào.")
+    if config.append:
+        ensure_compatible_header(config.output_file)  # fail before any network request
     max_total = max(0, config.max_total_courses)
     existing_count = count_course_rows(config.output_file) if config.append else 0
     if max_total and existing_count >= max_total:
