@@ -35,6 +35,8 @@ from app.models.enrollment import Enrollment  # noqa: E402
 from app.models.user import User  # noqa: E402
 from scripts.seed_real_courses_batch3 import BATCH3_REAL_COURSES  # noqa: E402
 from scripts.seed_real_courses_extra import EXTRA_REAL_COURSES  # noqa: E402
+from scripts.seed_text_courses_part1 import TEXT_COURSES_PART1  # noqa: E402
+from scripts.seed_text_courses_part2 import TEXT_COURSES_PART2  # noqa: E402
 
 
 def yt_embed(video_id: str) -> str:
@@ -1505,7 +1507,13 @@ SYSTEM_PROMPT = (
 
 
 async def seed_real_courses(replace_stubs: bool = False) -> None:
-    all_courses = [*REAL_COURSES, *EXTRA_REAL_COURSES, *BATCH3_REAL_COURSES]
+    all_courses = [
+        *REAL_COURSES,
+        *EXTRA_REAL_COURSES,
+        *BATCH3_REAL_COURSES,
+        *TEXT_COURSES_PART1,
+        *TEXT_COURSES_PART2,
+    ]
     now = datetime.utcnow()
     async with async_session_factory() as db:
         # 1. Resolve lecturer (prefer e2e_lecturer@test.com, fallback to any lecturer/admin)
@@ -1574,8 +1582,15 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
             existing = existing_by_title.get(spec["title"])
 
             if existing:
-                # Production-safe idempotency: skip if this real course already has videos & quizzes
-                if vid_counts.get(existing.id, 0) > 0 and quiz_counts.get(existing.id, 0) > 0:
+                # Production-safe idempotency: skip if this real course already has its content & quizzes
+                expected_quizzes = sum(
+                    1 for s in spec["sections"] for les in s["lessons"] if les.get("quiz")
+                ) or (1 if spec.get("quiz") else 0)
+                is_video_course = bool(spec.get("thumbnail_video"))
+                has_required_content = (
+                    vid_counts.get(existing.id, 0) > 0 if is_video_course else True
+                )
+                if has_required_content and quiz_counts.get(existing.id, 0) >= expected_quizzes:
                     if first_course_id is None:
                         first_course_id = existing.id
                     continue
@@ -1593,7 +1608,7 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
             course.category_id = cat.id if cat else None
             course.title = spec["title"]
             course.description = spec["description"]
-            course.thumbnail_url = yt_thumb(spec["thumbnail_video"])
+            course.thumbnail_url = yt_thumb(spec["thumbnail_video"]) if spec.get("thumbnail_video") else None
             course.price_vnd = spec["price_vnd"]
             course.status = "published"
             course.level = spec["level"]
@@ -1614,6 +1629,8 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
                 first_course_id = course.id
 
             last_lesson: Lesson | None = None
+            pending_quizzes: list[tuple[Lesson, dict[str, Any]]] = []
+            created_sections: list[tuple[Section, dict[str, Any]]] = []
             for s_idx, sec_spec in enumerate(spec["sections"]):
                 section = Section(
                     id=uuid.uuid4(),
@@ -1625,17 +1642,21 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
                     updated_at=now,
                 )
                 db.add(section)
-                await db.flush()
+                created_sections.append((section, sec_spec))
+            await db.flush()
 
+            for section, sec_spec in created_sections:
                 for l_idx, les_spec in enumerate(sec_spec["lessons"]):
+                    les_video_id = les_spec.get("video_id")
+                    les_type = les_spec.get("type") or ("VIDEO" if les_video_id else "TEXT")
                     lesson = Lesson(
                         id=uuid.uuid4(),
                         section_id=section.id,
                         title=les_spec["title"],
                         description=les_spec["description"],
-                        type="VIDEO",
-                        video_url=yt_embed(les_spec["video_id"]),
-                        video_duration=les_spec["video_duration"],
+                        type=les_type,
+                        video_url=yt_embed(les_video_id) if les_video_id else None,
+                        video_duration=les_spec.get("video_duration"),
                         content=les_spec["content"],
                         mindmap_markdown=les_spec["mindmap"],
                         order_index=l_idx,
@@ -1646,53 +1667,69 @@ async def seed_real_courses(replace_stubs: bool = False) -> None:
                     )
                     db.add(lesson)
                     last_lesson = lesson
+                    if les_spec.get("quiz"):
+                        pending_quizzes.append((lesson, les_spec["quiz"]))
 
             await db.flush()
 
-            # Attach graded Quiz & Assignment to the final lesson of each course
-            if last_lesson is not None:
-                q_spec = spec["quiz"]
+            # Fallback to course-level quiz on final lesson when per-lesson quizzes are not specified
+            if not pending_quizzes and last_lesson is not None and spec.get("quiz"):
+                pending_quizzes.append((last_lesson, spec["quiz"]))
+
+            # Batch-insert all quizzes -> questions -> answers for this course (fast over cloud DB)
+            created_quizzes: list[tuple[Quiz, dict[str, Any]]] = []
+            for target_lesson, q_spec in pending_quizzes:
+                q_count = len(q_spec["questions"])
                 quiz = Quiz(
                     id=uuid.uuid4(),
-                    lesson_id=last_lesson.id,
+                    lesson_id=target_lesson.id,
                     title=q_spec["title"],
                     description=q_spec["description"],
                     passing_score=70,
-                    duration_mins=15,
+                    duration_mins=max(10, q_count * 3),
                     max_attempts=5,
                     is_active=True,
                     created_at=now,
                     updated_at=now,
                 )
                 db.add(quiz)
+                created_quizzes.append((quiz, q_spec))
+            if created_quizzes:
                 await db.flush()
 
+            created_questions: list[tuple[Question, list[str], int]] = []
+            for quiz, q_spec in created_quizzes:
+                pts = max(10, round(100 / max(1, len(q_spec["questions"]))))
                 for q_idx, (q_text, options, correct_idx, explanation) in enumerate(q_spec["questions"]):
                     question = Question(
                         id=uuid.uuid4(),
                         quiz_id=quiz.id,
                         question_text=q_text,
                         type="MULTIPLE_CHOICE",
-                        points=20,
+                        points=pts,
                         explanation=explanation,
                         order_index=q_idx,
                         created_at=now,
                     )
                     db.add(question)
-                    await db.flush()
+                    created_questions.append((question, options, correct_idx))
+            if created_questions:
+                await db.flush()
 
-                    for a_idx, opt_text in enumerate(options):
-                        db.add(
-                            Answer(
-                                id=uuid.uuid4(),
-                                question_id=question.id,
-                                answer_text=opt_text,
-                                is_correct=(a_idx == correct_idx),
-                                order_index=a_idx,
-                                created_at=now,
-                            )
+            for question, options, correct_idx in created_questions:
+                for a_idx, opt_text in enumerate(options):
+                    db.add(
+                        Answer(
+                            id=uuid.uuid4(),
+                            question_id=question.id,
+                            answer_text=opt_text,
+                            is_correct=(a_idx == correct_idx),
+                            order_index=a_idx,
+                            created_at=now,
                         )
+                    )
 
+            if last_lesson is not None and spec.get("assignment"):
                 a_spec = spec["assignment"]
                 db.add(
                     Assignment(
