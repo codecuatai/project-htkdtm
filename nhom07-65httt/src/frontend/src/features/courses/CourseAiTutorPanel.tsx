@@ -13,14 +13,17 @@ import {
   Code,
   Compass,
   HelpCircle,
+  X,
+  ChevronDown,
+  Copy,
+  Check,
+  ArrowUpRight,
 } from 'lucide-react'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
-import { Avatar } from '../../components/ui/Avatar'
 import { Dropdown } from '../../components/ui/Dropdown'
 import { Markdown } from '../../components/ui/Markdown'
 import { Badge } from '../../components/ui/Badge'
-import { useAppStore } from '../../stores/appStore'
 import {
   chatApi,
   type Citation as ApiCitation,
@@ -35,29 +38,30 @@ interface CourseAiTutorPanelProps {
   courseTitle: string
   currentLesson?: Lesson | null
   onOpenQuiz?: () => void
+  onClose?: () => void
   className?: string
 }
 
 type ScopeType = 'lesson' | 'course'
 
 const TUTOR_MODES = [
-  { id: 'standard', label: 'Tiêu chuẩn', icon: Sparkles, desc: 'Giải thích đầy đủ, chuẩn học thuật' },
-  { id: 'socratic', label: 'Socratic (Gợi mở)', icon: Compass, desc: 'Đặt câu hỏi dẫn dắt, không giải ngay' },
-  { id: 'eli5', label: 'Dễ hiểu (ELI5)', icon: Baby, desc: 'Diễn đạt đơn giản cho người mới' },
-  { id: 'analogy', label: 'Ẩn dụ đời thực', icon: Sparkle, desc: 'Ví von hình tượng thực tế gần gũi' },
-  { id: 'code_deepdive', label: 'Code sâu & Kỹ thuật', icon: Code, desc: 'Đi sâu bản chất kỹ thuật & cấu trúc' },
+  { id: 'standard', label: 'Tiêu chuẩn', shortLabel: 'Tiêu chuẩn', icon: Sparkles, desc: 'Giải thích đầy đủ, chuẩn học thuật' },
+  { id: 'socratic', label: 'Socratic (Gợi mở)', shortLabel: 'Gợi mở', icon: Compass, desc: 'Đặt câu hỏi dẫn dắt, không giải ngay' },
+  { id: 'eli5', label: 'Dễ hiểu (ELI5)', shortLabel: 'Dễ hiểu', icon: Baby, desc: 'Diễn đạt đơn giản cho người mới' },
+  { id: 'analogy', label: 'Ẩn dụ đời thực', shortLabel: 'Ẩn dụ', icon: Sparkle, desc: 'Ví von hình tượng thực tế gần gũi' },
+  { id: 'code_deepdive', label: 'Code sâu & Kỹ thuật', shortLabel: 'Kỹ thuật', icon: Code, desc: 'Đi sâu bản chất kỹ thuật & cấu trúc' },
 ]
+
+const RE_EXPLAIN_MODES = TUTOR_MODES.filter((m) => m.id !== 'standard')
 
 export function CourseAiTutorPanel({
   courseId,
   courseTitle,
   currentLesson,
   onOpenQuiz,
+  onClose,
   className,
 }: CourseAiTutorPanelProps) {
-  const userInitials = useAppStore((s) => s.auth.user?.initials ?? '?')
-  const userAvatarUrl = useAppStore((s) => s.auth.user?.avatar_url ?? undefined)
-
   const [scope, setScope] = useState<ScopeType>('lesson')
   const [tutorMode, setTutorMode] = useState<string>('standard')
   const [input, setInput] = useState('')
@@ -65,6 +69,7 @@ export function CourseAiTutorPanel({
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [isSending, setIsSending] = useState(false)
   const [loadingSession, setLoadingSession] = useState(true)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -97,12 +102,10 @@ export function CourseAiTutorPanel({
           setLoadingSession(false)
           return
         } catch {
-          // If session expired or invalid, fall through to create new
           localStorage.removeItem(sessionStorageKey)
         }
       }
 
-      // Create new course session
       const title = `Gia sư: ${courseTitle.slice(0, 35)}`
       const createRes = await chatApi.createSession({
         course_id: courseId,
@@ -124,6 +127,14 @@ export function CourseAiTutorPanel({
     initSession()
   }, [initSession])
 
+  // Auto-resize textarea up to 120px
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  }, [input])
+
   // Scroll to bottom smoothly on message change
   const lastMsg = messages[messages.length - 1]
   useEffect(() => {
@@ -136,6 +147,16 @@ export function CourseAiTutorPanel({
       setScope('course')
     }
   }, [currentLesson, scope])
+
+  const handleCopy = async (id: string, content: string) => {
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopiedId(id)
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800)
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  }
 
   const handleSend = async (queryText?: string, overrideMode?: string) => {
     const textToSend = (queryText || input).trim()
@@ -242,7 +263,6 @@ export function CourseAiTutorPanel({
         }
       } catch (streamErr) {
         clearStreamTimeout()
-        // Fallback to non-streaming JSON endpoint
         const fallbackRes = await chatApi.ask({
           session_id: currentSid,
           query: textToSend,
@@ -311,14 +331,14 @@ export function CourseAiTutorPanel({
       ? [
           { text: 'Tóm tắt trọng tâm bài học này', icon: Lightbulb },
           { text: 'Giải thích các khái niệm cốt lõi', icon: BookOpen },
-          { text: 'Cho ví dụ minh họa hoặc đoạn code thực hành', icon: Code },
-          { text: 'Đặt câu hỏi thử thách tư duy về bài này', icon: HelpCircle },
+          { text: 'Cho ví dụ minh họa hoặc thực hành', icon: Code },
+          { text: 'Đặt câu hỏi thử thách tư duy', icon: HelpCircle },
         ]
       : [
-          { text: 'Tổng quan cấu trúc và mục tiêu của khóa học này', icon: BookOpen },
+          { text: 'Tổng quan cấu trúc và mục tiêu khóa học', icon: BookOpen },
           { text: 'Lộ trình kiến thức từ cơ bản đến nâng cao', icon: GraduationCap },
-          { text: 'Các kỹ năng quan trọng nhất cần nắm sau khóa học', icon: Lightbulb },
-          { text: 'Khóa học này gồm những chủ đề cốt lõi nào?', icon: HelpCircle },
+          { text: 'Kỹ năng quan trọng nhất cần nắm', icon: Lightbulb },
+          { text: 'Khóa học gồm những chủ đề cốt lõi nào?', icon: HelpCircle },
         ]
 
   const showTyping =
@@ -327,252 +347,275 @@ export function CourseAiTutorPanel({
 
   const activeModeObj = TUTOR_MODES.find((m) => m.id === tutorMode) || TUTOR_MODES[0]
   const ActiveModeIcon = activeModeObj.icon
+  const contextLabel =
+    scope === 'lesson' && currentLesson ? currentLesson.title : courseTitle
 
   return (
-    <Card className={cn('flex flex-col h-[720px] max-h-[82vh] overflow-hidden border-border bg-card shadow-sm', className)}>
-      {/* 1. Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-muted/30 px-4 py-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-accent text-primary-foreground shadow-sm">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-sm text-foreground truncate max-w-[260px] sm:max-w-[400px]">
-                Gia sư AI: {courseTitle}
-              </span>
-              <Badge variant="primary" label="Ưu tiên khóa học" className="text-3xs font-medium px-1.5 py-0" />
+    <Card
+      className={cn(
+        'flex flex-col h-[720px] max-h-[82vh] overflow-hidden border-border bg-surface-elevated shadow-sm',
+        className
+      )}
+    >
+      {/* 1. Unified Clean Header */}
+      <div className="shrink-0 border-b border-border/80 bg-surface-elevated px-4 pt-3.5 pb-3 space-y-2.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <p className="text-xs text-muted-foreground truncate">
-              {scope === 'lesson' && currentLesson
-                ? `Trọng tâm: ${currentLesson.title}`
-                : 'Tra cứu toàn bộ bài giảng & tài liệu khóa học'}
-            </p>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground leading-tight">
+                Gia sư AI
+              </h2>
+              <p
+                className="mt-0.5 text-xs text-muted-foreground truncate"
+                title={contextLabel}
+              >
+                {contextLabel}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => initSession(true)}
+              disabled={isSending || loadingSession}
+              className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground"
+              title="Bắt đầu hội thoại mới"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+            {onClose && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={onClose}
+                className="h-8 w-8 p-0 rounded-lg text-muted-foreground hover:text-foreground"
+                title="Đóng trợ lý AI (Esc)"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Scope Selector */}
-          <div className="inline-flex rounded-lg border border-border p-0.5 bg-background text-xs">
+        {/* Slim Scope Switcher + Quiz Action */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex rounded-lg bg-muted/60 p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setScope('lesson')}
               disabled={!currentLesson}
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
+                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all',
                 scope === 'lesson'
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground disabled:opacity-50'
+                  ? 'bg-background text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground disabled:opacity-45'
               )}
-              title={currentLesson ? `Ưu tiên bài học: ${currentLesson.title}` : 'Chưa chọn bài học'}
+              title={currentLesson ? `Ưu tiên: ${currentLesson.title}` : 'Chưa chọn bài học'}
             >
-              <BookOpen className="h-3.5 w-3.5" />
+              <BookOpen className="h-3.5 w-3.5 text-primary" />
               <span>Bài đang học</span>
             </button>
             <button
               type="button"
               onClick={() => setScope('course')}
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition',
+                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all',
                 scope === 'course'
-                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  ? 'bg-background text-foreground shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground'
               )}
-              title="Tra cứu trên toàn bộ khóa học"
+              title="Tra cứu toàn bộ khóa học"
             >
-              <GraduationCap className="h-3.5 w-3.5" />
+              <GraduationCap className="h-3.5 w-3.5 text-primary" />
               <span>Toàn khóa học</span>
             </button>
           </div>
 
-          {/* Quick Quiz trigger in-place */}
           {onOpenQuiz && currentLesson && (
-            <Button
-              size="sm"
-              variant="outline"
+            <button
+              type="button"
               onClick={onOpenQuiz}
-              className="h-8 gap-1.5 text-xs border-primary/30 text-primary hover:bg-primary/10"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:border-primary/40 hover:text-primary transition"
               title="Mở bài trắc nghiệm nhanh cho bài học này"
             >
-              <ListChecks className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Luyện trắc nghiệm</span>
-            </Button>
+              <ListChecks className="h-3.5 w-3.5 text-primary" />
+              <span>Trắc nghiệm</span>
+            </button>
           )}
-
-          {/* Reset Conversation */}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => initSession(true)}
-            disabled={isSending || loadingSession}
-            className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
-            title="Bắt đầu đoạn hội thoại mới"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </Button>
         </div>
       </div>
 
       {/* 2. Messages Stream */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto bg-muted/15 px-4 py-5 space-y-5 scrollbar-thin">
         {loadingSession ? (
-          <div className="flex h-full items-center justify-center text-muted-foreground text-sm gap-2">
+          <div className="flex h-full items-center justify-center text-muted-foreground text-xs gap-2">
             <Sparkles className="h-4 w-4 animate-spin text-primary" />
-            <span>Đang kết nối với Gia sư AI khóa học...</span>
+            <span>Đang kết nối Gia sư AI...</span>
           </div>
         ) : messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center px-4 max-w-lg mx-auto py-8">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary mb-3 shadow-inner">
-              <Sparkles className="h-6 w-6" />
+          <div className="flex flex-col items-center justify-center min-h-full text-center px-2 py-6 max-w-md mx-auto">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary mb-3 ring-1 ring-primary/15">
+              <Sparkles className="h-5 w-5" />
             </div>
-            <h3 className="font-semibold text-base text-foreground">
-              Gia sư AI đồng hành cùng khóa học
+            <h3 className="font-semibold text-sm text-foreground">
+              Bạn cần giải đáp gì về bài học này?
             </h3>
-            <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">
-              Tôi được trang bị đầy đủ tài liệu, giáo trình và bài giảng của khóa học{' '}
-              <strong className="text-foreground">"{courseTitle}"</strong>. Bạn có thể hỏi sâu về bài học
-              hiện tại, hỏi mở rộng sang các bài khác, hoặc yêu cầu giải thích lại bất kỳ khái niệm nào.
+            <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+              Hỏi bất kỳ khái niệm nào, nhờ tóm tắt nhanh hoặc yêu cầu ví dụ thực tế gắn với nội dung khóa học.
             </p>
 
-            {/* Quick Prompts list */}
-            <div className="mt-6 w-full space-y-2 text-left">
-              <p className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground px-1">
-                Gợi ý câu hỏi bắt đầu:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {quickPrompts.map((p, idx) => {
-                  const Icon = p.icon
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => handleSend(p.text)}
-                      className="flex items-start gap-2.5 rounded-xl border border-border p-2.5 text-xs text-foreground bg-muted/20 hover:bg-primary/5 hover:border-primary/40 transition text-left group"
-                    >
-                      <Icon className="h-4 w-4 shrink-0 text-primary mt-0.5 group-hover:scale-110 transition" />
-                      <span className="line-clamp-2 leading-snug">{p.text}</span>
-                    </button>
-                  )
-                })}
-              </div>
+            <div className="mt-5 w-full grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
+              {quickPrompts.map((p, idx) => {
+                const Icon = p.icon
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleSend(p.text)}
+                    className="group flex items-start justify-between gap-2 rounded-xl border border-border/75 bg-card p-3 text-xs text-foreground hover:border-primary/40 hover:bg-primary/[0.03] transition text-left shadow-2xs"
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-primary mt-0.5" />
+                      <span className="leading-snug font-medium text-foreground/90">{p.text}</span>
+                    </div>
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50 group-hover:text-primary transition mt-0.5" />
+                  </button>
+                )
+              })}
             </div>
           </div>
         ) : (
           <>
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={cn(
-                  'flex gap-3 text-sm group',
-                  msg.role === 'user' ? 'justify-end' : 'justify-start'
-                )}
-              >
-                {msg.role === 'assistant' && (
-                  <Avatar
-                    fallback="AI"
-                    size="sm"
-                    className="shrink-0 bg-gradient-to-br from-primary to-accent text-primary-foreground ring-2 ring-primary/20"
-                  />
-                )}
+            {messages.map((msg, msgIdx) => {
+              const isUser = msg.role === 'user'
+              const isLastAssistant = !isUser && msgIdx === messages.length - 1
 
-                <div
-                  className={cn(
-                    'flex flex-col max-w-[85%] rounded-2xl p-3.5 shadow-2xs',
-                    msg.role === 'user'
-                      ? 'bg-primary text-primary-foreground rounded-br-xs'
-                      : 'bg-muted/40 text-foreground border border-border rounded-bl-xs'
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-4 mb-1">
-                    <span className="font-semibold text-xs opacity-75">
-                      {msg.role === 'user' ? 'Bạn' : 'Gia sư AI'}
+              if (isUser) {
+                return (
+                  <div key={msg.id} className="flex flex-col items-end gap-1">
+                    <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-primary/90 px-4 py-2.5 text-sm text-primary-foreground shadow-2xs">
+                      <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground/75 px-1">
+                      {msg.timestamp}
                     </span>
-                    <span className="text-3xs opacity-60">{msg.timestamp}</span>
+                  </div>
+                )
+              }
+
+              return (
+                <div key={msg.id} className="flex items-start gap-2.5 group">
+                  <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15">
+                    <Sparkles className="h-3.5 w-3.5" />
                   </div>
 
-                  {msg.role === 'assistant' ? (
-                    <div className="max-w-none text-foreground overflow-x-auto leading-relaxed">
-                      <Markdown text={msg.content} />
-                    </div>
-                  ) : (
-                    <p className="whitespace-pre-wrap leading-relaxed text-sm">{msg.content}</p>
-                  )}
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="rounded-2xl rounded-tl-sm border border-border/70 bg-card px-4 py-3 text-sm text-foreground shadow-2xs">
+                      {msg.content ? (
+                        <div className="max-w-none overflow-x-auto leading-relaxed">
+                          <Markdown text={msg.content} />
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Đang suy nghĩ...</span>
+                      )}
 
-                  {/* Citations */}
-                  {msg.citations && msg.citations.length > 0 && (
-                    <div className="mt-3 pt-2.5 border-t border-border/40 flex flex-wrap gap-1.5">
-                      <span className="text-3xs font-semibold text-muted-foreground uppercase self-center mr-1">
-                        Trích dẫn:
-                      </span>
-                      {msg.citations.map((c) => (
-                        <Badge
-                          key={c.id}
-                          variant="outline"
-                          label={c.label}
-                          className="text-3xs font-mono py-0.5 px-2 bg-background/60 text-muted-foreground hover:text-foreground"
-                        />
-                      ))}
+                      {msg.citations && msg.citations.length > 0 && (
+                        <div className="mt-3 pt-2.5 border-t border-border/50 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
+                            Nguồn:
+                          </span>
+                          {msg.citations.map((c) => (
+                            <Badge
+                              key={c.id}
+                              variant="outline"
+                              label={c.label}
+                              className="text-[11px] font-normal py-0 px-2 bg-muted/40 text-muted-foreground"
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
 
-                  {/* Quick Re-explain Action Bar for Assistant Responses */}
-                  {msg.role === 'assistant' && msg.content && !isSending && (
-                    <div className="mt-3 pt-2 border-t border-border/40 flex flex-wrap items-center gap-1 opacity-80 group-hover:opacity-100 transition">
-                      <span className="text-3xs text-muted-foreground mr-1 flex items-center gap-0.5">
-                        <Lightbulb className="h-3 w-3" /> Giải thích lại:
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleReExplain('eli5', msg.content)}
-                        className="text-3xs px-2 py-0.5 rounded-md border border-border/60 hover:border-primary/40 hover:bg-primary/5 text-muted-foreground hover:text-primary transition"
+                    {/* Subtle Footer Actions outside bubble */}
+                    {msg.content && !isSending && (
+                      <div
+                        className={cn(
+                          'flex items-center justify-between gap-2 px-1 transition-opacity',
+                          isLastAssistant ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        )}
                       >
-                        Dễ hiểu (ELI5)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReExplain('analogy', msg.content)}
-                        className="text-3xs px-2 py-0.5 rounded-md border border-border/60 hover:border-primary/40 hover:bg-primary/5 text-muted-foreground hover:text-primary transition"
-                      >
-                        Ẩn dụ đời thực
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReExplain('code_deepdive', msg.content)}
-                        className="text-3xs px-2 py-0.5 rounded-md border border-border/60 hover:border-primary/40 hover:bg-primary/5 text-muted-foreground hover:text-primary transition"
-                      >
-                        Code & Kỹ thuật
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReExplain('socratic', msg.content)}
-                        className="text-3xs px-2 py-0.5 rounded-md border border-border/60 hover:border-primary/40 hover:bg-primary/5 text-muted-foreground hover:text-primary transition"
-                      >
-                        Gợi mở Socratic
-                      </button>
-                    </div>
-                  )}
+                        <div className="flex items-center gap-1">
+                          <Dropdown
+                            align="left"
+                            menuClassName="top-auto bottom-full mt-0 mb-1.5 w-52"
+                            trigger={
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition"
+                              >
+                                <Lightbulb className="h-3 w-3 text-primary" />
+                                <span>Giải thích cách khác</span>
+                                <ChevronDown className="h-3 w-3 opacity-70" />
+                              </button>
+                            }
+                            items={RE_EXPLAIN_MODES.map((m) => {
+                              const Icon = m.icon
+                              return {
+                                id: m.id,
+                                label: m.label,
+                                icon: <Icon className="h-3.5 w-3.5 text-primary" />,
+                              }
+                            })}
+                            onSelect={(modeId) => handleReExplain(modeId, msg.content)}
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(msg.id, msg.content)}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition"
+                            title="Sao chép câu trả lời"
+                          >
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-500" />
+                                <span className="text-emerald-600">Đã chép</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Sao chép</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <span className="text-[11px] text-muted-foreground/70">
+                          {msg.timestamp}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-
-                {msg.role === 'user' && (
-                  <Avatar src={userAvatarUrl} fallback={userInitials} size="sm" className="shrink-0 bg-primary/20 text-primary" />
-                )}
-              </div>
-            ))}
+              )
+            })}
 
             {showTyping && (
-              <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                <Avatar
-                  fallback="AI"
-                  size="sm"
-                  className="shrink-0 bg-gradient-to-br from-primary to-accent text-primary-foreground ring-2 ring-primary/20"
-                />
-                <div className="flex items-center gap-2 rounded-2xl bg-muted/40 border border-border px-3.5 py-2">
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15">
+                  <Sparkles className="h-3.5 w-3.5" />
+                </div>
+                <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-border/70 bg-card px-3.5 py-2.5 text-xs text-muted-foreground shadow-2xs">
                   <div className="flex space-x-1">
                     <div className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
                     <div className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
                     <div className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" />
                   </div>
-                  <span className="text-xs">Gia sư AI đang đối chiếu dữ liệu khóa học...</span>
+                  <span>Đang đối chiếu tài liệu bài học...</span>
                 </div>
               </div>
             )}
@@ -581,20 +624,36 @@ export function CourseAiTutorPanel({
         )}
       </div>
 
-      {/* 3. Input Toolbar & Box */}
-      <div className="border-t border-border bg-muted/20 p-3 space-y-2">
-        {/* Style mode dropdown & scope indicator */}
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2">
+      {/* 3. Unified Floating Composer */}
+      <div className="shrink-0 border-t border-border/80 bg-surface-elevated p-3">
+        <div className="rounded-2xl border border-border bg-background shadow-2xs transition focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              scope === 'lesson' && currentLesson
+                ? 'Hỏi Gia sư AI về bài học này...'
+                : 'Hỏi Gia sư AI về toàn bộ khóa học...'
+            }
+            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-sm text-foreground placeholder:text-muted-foreground/75 focus:outline-none max-h-[120px]"
+          />
+
+          <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-1">
             <Dropdown
               align="left"
+              menuClassName="top-auto bottom-full mt-0 mb-2 w-56"
               trigger={
                 <button
                   type="button"
-                  className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs text-foreground bg-background hover:bg-muted transition font-medium"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition whitespace-nowrap"
+                  title={activeModeObj.desc}
                 >
-                  <ActiveModeIcon className="h-3.5 w-3.5 text-primary" />
-                  <span>Phong cách: {activeModeObj.label}</span>
+                  <ActiveModeIcon className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <span>{activeModeObj.shortLabel}</span>
+                  <ChevronDown className="h-3 w-3 opacity-65 shrink-0" />
                 </button>
               }
               items={TUTOR_MODES.map((m) => {
@@ -608,48 +667,20 @@ export function CourseAiTutorPanel({
               onSelect={(id) => setTutorMode(id)}
             />
 
-            {scope === 'lesson' && currentLesson ? (
-              <span className="text-3xs text-muted-foreground hidden md:inline truncate max-w-[280px]">
-                Đang ưu tiên: <strong>{currentLesson.title}</strong> (vẫn tra chéo bài khi cần)
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline text-[11px] text-muted-foreground/65 whitespace-nowrap">
+                Enter gửi · Shift+Enter xuống dòng
               </span>
-            ) : (
-              <span className="text-3xs text-muted-foreground hidden md:inline">
-                Đang tìm kiếm trên toàn bộ khóa học
-              </span>
-            )}
-          </div>
-
-          <span className="text-3xs text-muted-foreground hidden sm:inline">
-            Enter để gửi • Shift+Enter xuống dòng
-          </span>
-        </div>
-
-        {/* Input Textarea & Send button */}
-        <div className="relative flex items-end rounded-xl border border-border bg-background focus-within:border-primary focus-within:ring-1 focus-within:ring-primary shadow-2xs">
-          <textarea
-            ref={textareaRef}
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              scope === 'lesson' && currentLesson
-                ? `Hỏi Gia sư AI về bài "${currentLesson.title}"...`
-                : `Hỏi Gia sư AI về khóa học "${courseTitle}"...`
-            }
-            className="w-full resize-none bg-transparent px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none max-h-32"
-          />
-
-          <div className="p-2">
-            <Button
-              size="sm"
-              onClick={() => handleSend()}
-              disabled={!input.trim() || isSending}
-              className="h-8 w-8 p-0 rounded-lg shrink-0"
-              title="Gửi câu hỏi"
-            >
-              <Send className="h-4 w-4" />
-            </Button>
+              <Button
+                size="sm"
+                onClick={() => handleSend()}
+                disabled={!input.trim() || isSending}
+                className="h-8 w-8 p-0 rounded-xl shrink-0"
+                title="Gửi câu hỏi"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         </div>
       </div>
