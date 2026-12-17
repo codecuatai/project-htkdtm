@@ -251,7 +251,7 @@ export function CourseDetail() {
             </div>
           </div>
 
-          {!meta.isExternal && <Announcements courseId={course.id} />}
+          {!meta.isExternal && enrollment && <Announcements courseId={course.id} />}
 
           <div>
             <h2 className="text-xl font-semibold mb-4 text-foreground">

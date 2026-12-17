@@ -46,6 +46,22 @@ export function LecturerCourses() {
     fetchCourses()
   }
 
+  const formatJsonList = (raw: string | null | undefined, separator: string) => {
+    if (!raw) return ''
+    const trimmed = raw.trim()
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item).trim()).filter(Boolean).join(separator)
+        }
+      } catch {
+        // Fallback to raw text
+      }
+    }
+    return raw
+  }
+
   const openEditModal = (course: Course) => {
     setSelectedCourse(course)
     setEditCourse({
@@ -56,8 +72,8 @@ export function LecturerCourses() {
       level: course.level || '',
       language: course.language || '',
       requirements: course.requirements || '',
-      learning_outcomes: course.learning_outcomes || '',
-      tags: course.tags || '',
+      learning_outcomes: formatJsonList(course.learning_outcomes, '\n'),
+      tags: formatJsonList(course.tags, ', '),
     })
     setShowEditModal(true)
   }

@@ -21,6 +21,7 @@ import {
 import { Badge } from '../../../components/ui/Badge'
 import { Button } from '../../../components/ui/Button'
 import { Card } from '../../../components/ui/Card'
+import { Markdown } from '../../../components/ui/Markdown'
 import { cn } from '../../../utils/cn'
 import type { Lesson, QuizAttempt } from '../../../services/api'
 import { DiscussionPanel } from '../DiscussionPanel'
@@ -280,9 +281,10 @@ function OverviewTabContent({
               </span>
             )}
           </div>
-          <div className="prose prose-sm sm:prose-[15px] max-w-none dark:prose-invert leading-[1.85] text-foreground/90 whitespace-pre-wrap font-normal">
-            {lesson.content}
-          </div>
+          <Markdown
+            text={lesson.content}
+            className="md-body prose prose-sm sm:prose-[15px] max-w-none dark:prose-invert leading-[1.85] text-foreground/90 font-normal"
+          />
         </Card>
       )}
 

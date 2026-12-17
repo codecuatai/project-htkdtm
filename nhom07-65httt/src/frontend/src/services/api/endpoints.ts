@@ -528,8 +528,14 @@ export const studyApi = {
 }
 
 export const adminApi = {
-  listUsers: (page = 1, pageSize = 20) =>
-    api.get('/admin/users', { params: { page, page_size: pageSize } }),
+  listUsers: (page = 1, pageSize = 20, search?: string) =>
+    api.get('/admin/users', {
+      params: {
+        page,
+        page_size: pageSize,
+        ...(search && search.trim() ? { search: search.trim() } : {}),
+      },
+    }),
   createUser: (data: { email: string; password: string; full_name?: string; role: string }) =>
     api.post('/admin/users', data),
   updateUser: (userId: string, data: { full_name?: string; role?: string; is_active?: boolean }) =>

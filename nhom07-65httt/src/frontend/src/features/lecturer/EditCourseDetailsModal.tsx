@@ -124,6 +124,22 @@ function formatCoursePrice(rawPrice: string): string {
   return `${new Intl.NumberFormat('vi-VN').format(parsed)}đ`
 }
 
+function formatJsonArrayString(value: string | null | undefined): string {
+  if (!value) return ''
+  const trimmed = value.trim()
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item).trim()).filter(Boolean).join(', ')
+      }
+    } catch {
+      // Fallback to raw string
+    }
+  }
+  return value
+}
+
 function getLevelLabel(levelValue: string): string {
   const matched = LEVEL_OPTIONS.find((opt) => opt.value === levelValue)
   return matched ? matched.label : levelValue || 'Cơ bản (Beginner)'
@@ -147,8 +163,8 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
   const [inputSkills, setInputSkills] = useState<string[]>([])
   const [outputSkills, setOutputSkills] = useState<string[]>([])
   const [requirements, setRequirements] = useState(course.requirements || '')
-  const [learningOutcomes, setLearningOutcomes] = useState(course.learning_outcomes || '')
-  const [tags, setTags] = useState(course.tags || '')
+  const [learningOutcomes, setLearningOutcomes] = useState(formatJsonArrayString(course.learning_outcomes))
+  const [tags, setTags] = useState(formatJsonArrayString(course.tags))
   const [showPreview, setShowPreview] = useState(false)
   const [validationErrors, setValidationErrors] = useState<{
     estimatedHours?: string
@@ -169,8 +185,8 @@ export function EditCourseDetailsModal({ course, open, onClose, onSaved }: EditC
     setInputSkills(savedMeta?.input_skills || [])
     setOutputSkills(savedMeta?.output_skills || [])
     setRequirements(savedMeta?.prerequisites || course.requirements || '')
-    setLearningOutcomes(course.learning_outcomes || '')
-    setTags(course.tags || '')
+    setLearningOutcomes(formatJsonArrayString(course.learning_outcomes))
+    setTags(formatJsonArrayString(course.tags))
   }, [course, open])
 
   const toggleSkill = (list: string[], setList: (next: string[]) => void, skill: string) => {
