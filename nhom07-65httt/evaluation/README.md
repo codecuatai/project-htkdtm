@@ -50,3 +50,53 @@ python evaluation/validate_ground_truth.py --courses path\to\approved-courses.js
 # Chạy bộ unit test của validator
 python -m unittest discover -s evaluation -p "test_*.py" -v
 ```
+---
+
+## 4. Explanation Verification & AI Error Analysis (Task 4)
+
+Phần này quản lý rubric kiểm định lời giải thích của hệ thống gợi ý AI và ghi nhận các trường hợp gợi ý sai hoặc giải thích chưa chính xác của ba mô hình `M0`, `M1`, `M2`.
+
+### 4.1. Danh sách tệp
+
+| Tệp | Vai trò |
+|---|---|
+| [`explanation_rubric.md`](explanation_rubric.md) | Quy chuẩn đánh giá explanation với 4 mức: `CORRECT`, `PARTIALLY_CORRECT`, `INCORRECT`, `INSUFFICIENT_EVIDENCE`. |
+| [`explanation_samples.json`](explanation_samples.json) | Lưu các mẫu explanation thực tế được lấy từ kết quả Top-5 của M0/M1/M2. |
+| [`explanation_failure_cases.json`](explanation_failure_cases.json) | Ghi nhận, phân loại và phân tích các trường hợp gợi ý sai hoặc giải thích chưa tốt. |
+| [`validate_explanations.py`](validate_explanations.py) | Kiểm tra schema, bằng chứng, claim, dữ liệu cá nhân và tính Explanation–Data Match Rate. |
+| [`test_validate_explanations.py`](test_validate_explanations.py) | Unit test cho công cụ kiểm định explanation. |
+
+### 4.2. Quy trình kiểm định
+
+1. Thu thập ít nhất 30 explanation thực tế từ kết quả Top-5 của M0, M1 và M2 trên tập kiểm thử.
+2. Đối chiếu từng claim về kỹ năng, trình độ, giá khóa học, thời lượng và tiên quyết với hồ sơ khóa học gốc.
+3. Gán nhãn từng claim và toàn bộ explanation theo rubric.
+4. Ghi nhận 10–15 trường hợp lỗi thực tế, phân loại nguyên nhân như dữ liệu, nhãn, lọc ứng viên, embedding hoặc trọng số.
+5. Tính Explanation–Data Match Rate và đối chiếu với mục tiêu tối thiểu 90%.
+
+**Nguyên tắc dữ liệu:** Không tạo explanation, bằng chứng, nhãn hoặc trường hợp lỗi giả. Mẫu chưa có bằng chứng xác thực phải được đánh dấu `INSUFFICIENT_EVIDENCE`.
+
+### 4.3. Lệnh kiểm định và kiểm thử
+
+Chạy từ thư mục `nhom07-65httt/`:
+
+```powershell
+# Kiểm tra cấu trúc và mức độ sẵn sàng của dữ liệu explanation
+python evaluation/validate_explanations.py
+
+# Chạy unit test riêng cho Task 4
+python -m unittest discover -s evaluation -p "test_validate_explanations.py" -v
+
+# Chạy toàn bộ unit test evaluation
+python -m unittest discover -s evaluation -p "test_*.py" -v
+```
+
+### 4.4. Tiêu chí hoàn thành
+
+| Chỉ tiêu | Mục tiêu |
+|---|---:|
+| Explanation thực tế được kiểm định | ≥ 30 |
+| Explanation–Data Match Rate | ≥ 90% |
+| Trường hợp lỗi được phân tích | 10–15 |
+
+Các file dữ liệu ban đầu được để rỗng cho đến khi có kết quả mô hình và bằng chứng đối chiếu thực tế. Validator có thể báo cấu trúc hợp lệ nhưng `overall_ready = false` khi chưa đủ dữ liệu; điều này không đồng nghĩa Task 4 đã hoàn thành kiểm định thực nghiệm.

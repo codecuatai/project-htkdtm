@@ -10,6 +10,7 @@ Hướng dẫn cài đặt, Docker Compose và biến môi trường được đ
 - [Từ điển kỹ năng chuẩn (Skill Taxonomy) & Đồ thị tiên quyết](architecture/skill-taxonomy.md)
 - [Intake Test & Level Conversion — Đặc tả bài kiểm tra đầu vào](architecture/intake-test-and-level-conversion.md)
 - [Rubric & Bộ nhãn Ground Truth đánh giá AI (`M0/M1/M2`)](architecture/ground-truth-and-evaluation.md)
+- [Kiểm định giải thích & Phân tích lỗi AI (Task 4)](architecture/explanation-verification.md)
 - [Thiết kế & Tạo Star Schema Data Warehouse](architecture/star-schema-design.md)
 - [Đặc tả Pipeline Batch ETL Idempotent & Kiểm tra nạp](architecture/etl-pipeline-specification.md)
 - [Apache Superset và ba dashboard BI D1–D3](architecture/bi-dashboards.md)
